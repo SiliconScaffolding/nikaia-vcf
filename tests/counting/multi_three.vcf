@@ -1,0 +1,8 @@
+##fileformat=VCFv4.2
+##contig=<ID=1,length=1000000>
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele frequency (made up)">
+##ALT=<ID=DEL,Description="Deletion">
+##ALT=<ID=NON_REF,Description="Any other allele">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	S1
+1	100	.	A	G,C,AT	50	PASS	.	GT	1/2

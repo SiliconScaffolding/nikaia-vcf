@@ -1,0 +1,35 @@
+snp_one	one plain SNP
+snp_two_sites	two SNPs at two sites
+mnp	same-length change of 2 bases
+ins	insertion
+del	deletion
+no_alt	ALT is '.' (a reference call)
+multi_snp	A -> C,G: one site, two SNP alleles
+multi_mixed	A -> C,AT: one SNP allele and one indel allele
+multi_indel	A -> AT,ATT: two indel alleles
+symbolic_del	symbolic <DEL>
+non_ref	gVCF <NON_REF> alone
+snp_plus_non_ref	a SNP plus <NON_REF> (gVCF style)
+star	spanning deletion *
+snp_plus_star	a SNP plus *
+lowercase	lower-case bases a -> c
+breakend	a breakend allele
+complex_same_len	ACG -> TCA: same length, 2 bases differ
+complex_diff_len	ACG -> T: different length, first base differs
+trim_to_snp	AT -> GT: length 2, one base differs (htslib may trim to a SNP)
+trim_mnp	AT -> GC: length 2, both differ
+trim_indel	AT -> AGT: an insertion inside
+multi_snp_indel	A -> G,AT: does one site count as BOTH a SNP and an indel?
+multi_three	A -> G,C,AT: is it a multiallelic SNP site?
+gvcf_star_symbolic	<*>, the other gVCF 'any other allele'
+case_same_base	a -> A: same base, different case
+case_snp	a -> g: lower-case REF, real SNP
+ref_block_dot	REF=AT, ALT=. (a gVCF reference block)
+bnd_insert	breakend with inserted sequence: A -> AT[1:500[
+bnd_mismatch	breakend with a different anchor base: A -> C[1:500[
+bnd_trailing	breakend written bracket-first: A -> ]1:500]A
+five_col_crlf	a 5-column record ending in CR LF
+ten_col_crlf	a normal record ending in CR LF
+trim_case_1	at -> aT (lower-case REF, case differs only)
+trim_case_2	at -> gT (lower-case REF, one real change)
+two_samples_header	header names 2 samples, record has 1 (bcftools' view of a broken file)

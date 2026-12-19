@@ -1,0 +1,220 @@
+// 🧬 nikaia-vcf: a VCF reader that reads any VCF, however broken, and never falls over.
+//
+//     bgzip -dc file.vcf.gz | nikaia-vcf --stats
+//
+// v1, mode `--stats`: the same nine numbers as the SN section of `bcftools stats`, so every
+// file can be checked against the oracle. The counting rules are bcftools 1.16's, pinned by
+// experiment (tests/counting/, tests/expected_stats.json; SPEC.md "Pinned 2026-12-18"):
+// a record is a set of ALT types, each ALT classified after trimming what it shares with REF.
+//
+// Nothing here prints any part of a record: only counts.
+
+use std::io
+
+comptime LINE_CAP: i64 = 268435456   // 256 MiB: multi-sample lines are long; anything longer is counted, not read
+
+comptime TAB: u8 = 9
+
+// ALT types, as bits (a record is the OR of its ALTs' types; REF is 0)
+comptime T_SNP: i64 = 1
+comptime T_MNP: i64 = 2
+comptime T_INDEL: i64 = 4
+comptime T_OTHER: i64 = 8
+comptime T_BND: i64 = 16
+comptime T_OVERLAP: i64 = 32
+
+fn upper(b: u8) -> u8 {
+    return if b >= 97 && b <= 122 { b - 32 } else { b }
+}
+
+fn same(a: u8, b: u8) -> bool {
+    return upper(a) == upper(b)
+}
+
+// The type of one ALT against REF: htslib's bcf_set_variant_type, as far as the oracle shows it.
+// `r` and `a` are the REF and ALT bytes.
+fn alt_type(r: Bytes, a: Bytes) -> i64 {
+    let rn = r.len()
+    let an = a.len()
+    if an == 1 && a[0] == 42 {          // "*": a spanning deletion
+        return T_OVERLAP
+    }
+    if an == 1 && a[0] == 46 {          // ".": no ALT, whatever REF's length (a gVCF block: AT -> .)
+        return 0
+    }
+    if rn == 1 && an == 1 {
+        if r[0] == a[0] || a[0] == 88 {   // the same base (case kept), or mpileup's "X"
+            return 0
+        }
+        return T_SNP
+    }
+    if an > 0 && a[0] == 60 {           // "<…>": symbolic
+        if an == 3 && (a[1] == 88 || a[1] == 42) && a[2] == 62 {    // <X>, <*>
+            return 0
+        }
+        if an == 9 && a[1] == 78 && a[2] == 79 && a[3] == 78 && a[4] == 95 && a[5] == 82 && a[6] == 69 && a[7] == 70 && a[8] == 62 {
+            return 0                    // <NON_REF>
+        }
+        return T_OTHER
+    }
+    if an > 0 && (a[0] == 91 || a[0] == 93) {   // "[" or "]": a breakend
+        return T_BND
+    }
+    // skip what REF and ALT share at the start
+    let mut i = 0
+    while i < rn && i < an && same(r[i], a[i]) {
+        i += 1
+    }
+    if i == rn && i == an {
+        return 0
+    }
+    if i == rn {
+        if a[i] == 91 || a[i] == 93 {
+            return T_BND
+        }
+        return T_INDEL
+    }
+    if i == an {
+        return T_INDEL
+    }
+    // and at the end
+    let mut re = rn - 1
+    let mut ae = an - 1
+    while re > i && ae > i && same(r[re], a[ae]) {
+        re -= 1
+        ae -= 1
+    }
+    if ae == i {
+        if re == i {
+            return T_SNP
+        }
+        return if same(r[re], a[ae]) { T_INDEL } else { T_OTHER }
+    }
+    if re == i {
+        // the mirror of the branch above (GIAB HG002, 2026-12-19: 21 records like G -> AAA and
+        // C -> TT, a length change whose boundary bases differ, are "other" to bcftools, not indels)
+        return if same(r[re], a[ae]) { T_INDEL } else { T_OTHER }
+    }
+    if re - i == ae - i {
+        return T_MNP
+    }
+    return T_OTHER
+}
+
+struct Stats {
+    samples: i64,
+    records: i64,
+    no_alts: i64,
+    snps: i64,
+    mnps: i64,
+    indels: i64,
+    others: i64,
+    multi: i64,
+    multi_snp: i64,
+}
+
+// One line into the running counts. `b` is the line (for a line over the cap, its head).
+fn count_line(b: Bytes, mut s: Stats) {
+    let mut n = b.len()
+    if n > 0 && b[n - 1] == 13 {        // "\r": a Windows line ending is not part of the last column
+        n -= 1                          // (Lumen; bcftools itself fails on a 5-column CRLF record)
+    }
+    if n == 0 {
+        return
+    }
+    if b[0] == 35 {                     // "#": a header line
+        if n > 1 && b[1] == 67 {        // "#CHROM": samples are the columns after the ninth
+            let mut tabs = 0
+            let mut k = 0
+            while k < n {
+                if b[k] == TAB {
+                    tabs += 1
+                }
+                k += 1
+            }
+            s.samples = if tabs >= 9 { tabs - 8 } else { 0 }
+        }
+        return
+    }
+    // a record: REF is the 4th column, ALT the 5th
+    let mut col = 0
+    let mut ref_s = 0
+    let mut ref_e = 0
+    let mut alt_s = 0
+    let mut alt_e = 0
+    let mut k = 0
+    let mut start = 0
+    while k <= n {
+        if k == n || b[k] == TAB {
+            if col == 3 {
+                ref_s = start
+                ref_e = k
+            } else if col == 4 {
+                alt_s = start
+                alt_e = k
+                break
+            }
+            col += 1
+            start = k + 1
+        }
+        k += 1
+    }
+    if col < 4 {
+        return                      // too few columns: not counted (bcftools stops on these; --check will name it)
+    }
+    s.records += 1
+    let r = b[ref_s..<ref_e]
+    let mut kinds = 0
+    let mut n_alt = 0
+    let mut a0 = alt_s
+    let mut j = alt_s
+    while j <= alt_e {
+        if j == alt_e || b[j] == 44 {   // ","
+            kinds = kinds | alt_type(r, b[a0..<j])
+            n_alt += 1
+            a0 = j + 1
+        }
+        j += 1
+    }
+    if kinds == 0 {
+        s.no_alts += 1
+    }
+    if (kinds & T_SNP) != 0 {
+        s.snps += 1
+    }
+    if (kinds & T_MNP) != 0 {
+        s.mnps += 1
+    }
+    if (kinds & T_INDEL) != 0 {
+        s.indels += 1
+    }
+    if (kinds & T_OTHER) != 0 {
+        s.others += 1
+    }
+    if n_alt > 1 {
+        s.multi += 1
+        if kinds == T_SNP {
+            s.multi_snp += 1
+        }
+    }
+}
+
+fn main(stats: bool = false) throws {
+    let mut s = Stats { samples: 0, records: 0, no_alts: 0, snps: 0, mnps: 0, indels: 0, others: 0, multi: 0, multi_snp: 0 }
+    for line in io::byte_lines(line_cap: LINE_CAP) {
+        count_line(line.bytes, s)
+    } catch {
+        // a line over the cap is still counted, from its head: never a crash (Lumen's #3)
+        io::LineTooLong(t) => count_line(t.head, s)
+        else => throw error
+    }
+    println(f"samples\t{s.samples}")
+    println(f"records\t{s.records}")
+    println(f"no-ALTs\t{s.no_alts}")
+    println(f"SNPs\t{s.snps}")
+    println(f"MNPs\t{s.mnps}")
+    println(f"indels\t{s.indels}")
+    println(f"others\t{s.others}")
+    println(f"multiallelic sites\t{s.multi}")
+    println(f"multiallelic SNP sites\t{s.multi_snp}")
+}
