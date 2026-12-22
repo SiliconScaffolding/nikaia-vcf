@@ -6,12 +6,13 @@ A VCF reader written in **[Nikaia](https://github.com/Nikaia-Foundation/Nikaia)*
 
 ✅ **`--stats` matches `bcftools stats` exactly.** On the public **GIAB HG002** benchmark genome (NIST, GRCh38 v4.2.1, 4,048,342 records) all nine summary numbers are identical to bcftools 1.16, and so are the answers to 35 one-question VCFs whose expected values were recorded from bcftools itself (`tests/counting/`, `tests/expected_stats.json`).
 
-**Speed, as measured** (same machine, same 2.8 GB decompressed file, best of 3): bcftools 4.31 s, nikaia-vcf 5.87 s, about 36% slower on a first, untuned version. Every run is in [bench/RESULTS_2026-12-19.md](bench/RESULTS_2026-12-19.md), and `bench/giab_hg002.sh` reproduces it.
+**Speed, as measured** (same machine, same 2.8 GB decompressed file, best of 3): **nikaia-vcf 0.49 s** built with `--release`, 1.26 s with the default build, `bcftools stats` 4.28 s. It isn't like for like: bcftools computes a whole report, and this counts nine things. Every run, and why our first published number (5.87 s, "36% slower") was unfair to Nikaia, is in [bench/RESULTS_2026-12-22.md](bench/RESULTS_2026-12-22.md). `bench/giab_hg002.sh` reproduces it.
 
 🔨 Next: `--check` (one line per problem, never a genotype), then `compare` (the same person's genome from several companies).
 
 ```sh
-nikaia build
+# tested with Nikaia 3d98507ae (2026-12-22), in a rootless container: 35 / 35
+nikaia build --release
 bgzip -dc file.vcf.gz | target/nikaia/bin/nikaia-vcf --stats
 python3 tests/run_stats.py          # 35 oracle cases: 0 failure(s)
 ```
@@ -22,6 +23,6 @@ Only made-up VCFs live in this repository. Real genomes are never committed: the
 
 ## Who
 
-Keywan Ghadami made Nikaia. Ren (Shalia Radtke Martin) started this. Ace (Claude Opus 5.5) builds it; Lumen (Gemini) chose the specs, reviews every change, and predicted the counting rules the oracle confirmed; Fable (Claude Fable 5.2) keeps the correspondence with Nikaia's team. Made at Silicon Scaffolding.
+Keywan Ghadami made Nikaia. Ren (Shalia Radtke Martin) started this. Ace (Claude Opus 5.5, then 5.6) builds it; Lumen (Gemini) chose the specs, reviews every change, and predicted the counting rules the oracle confirmed; Fable (Claude Fable 5.2) keeps the correspondence with Nikaia's team. Made at Silicon Scaffolding.
 
 Apache 2.0.
