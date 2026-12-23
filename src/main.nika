@@ -1309,7 +1309,7 @@ fn run_check() throws {
     // The input arrives in chunks, and a chunk rarely ends where a line does. Lines that lie whole
     // inside a chunk are checked right there; the start of the last one waits in `held` for its end.
     // (`io::byte_lines`, which --stats uses, would do this for us, but in Nikaia 3d98507 it searches
-    // a long line again from its start with every chunk: 25 seconds for one line of 256 MiB.)
+    // a long line again from its start with every chunk: 25 seconds for one line of 256 MiB. Their #4531.)
     let mut held = no_line()
     for chunk in io::bytes() {
         let n = chunk.len()
