@@ -1,15 +1,21 @@
 // 🧬 nikaia-vcf: a VCF reader that reads any VCF, however broken, and never falls over.
 //
-//     bgzip -dc file.vcf.gz | nikaia-vcf --stats
+//     bgzip -dc file.vcf.gz | nikaia-vcf --stats      nine counts, the same as bcftools
+//     bgzip -dc file.vcf.gz | nikaia-vcf --check      every problem in the file, one per line
 //
 // v1, mode `--stats`: the same nine numbers as the SN section of `bcftools stats`, so every
 // file can be checked against the oracle. The counting rules are bcftools 1.16's, pinned by
 // experiment (tests/counting/, tests/expected_stats.json; SPEC.md "Pinned 2026-12-18"):
 // a record is a set of ALT types, each ALT classified after trimming what it shares with REF.
 //
-// Nothing here prints any part of a record: only counts.
+// Nothing here prints any part of a record: --stats prints only counts, and what --check may
+// print is written above its code, further down.
 
+use std::bytes
+use std::collections
 use std::io
+use std::process
+use std::text
 
 comptime LINE_CAP: i64 = 268435456   // 256 MiB: multi-sample lines are long; anything longer is counted, not read
 
@@ -199,7 +205,7 @@ fn count_line(b: Bytes, mut s: Stats) {
     }
 }
 
-fn main(stats: bool = false) throws {
+fn run_stats() throws {
     let mut s = Stats { samples: 0, records: 0, no_alts: 0, snps: 0, mnps: 0, indels: 0, others: 0, multi: 0, multi_snp: 0 }
     for line in io::byte_lines(line_cap: LINE_CAP) {
         count_line(line.bytes, s)
@@ -217,4 +223,1133 @@ fn main(stats: bool = false) throws {
     println(f"others\t{s.others}")
     println(f"multiallelic sites\t{s.multi}")
     println(f"multiallelic SNP sites\t{s.multi_snp}")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// 🩺 --check: read the whole file and say everything that is wrong with it, one line per problem
+//
+//     <line>  <column>  <kind>  <detail>        (tab-separated)
+//     checked  <records>  <problems>            (always the last line)
+//
+// The kinds and the exact words are pinned by tests/check/*.expected; the rules are in SPEC.md.
+//
+// 🔒 The promise: the report can be shared, because it holds nothing from the person's data. It
+// prints line numbers, counts, sample names, and names of fields and FILTERs.
+// It never prints REF, ALT, an INFO value or a genotype. When a line's columns have slipped, a
+// genotype can end up where a field name belongs, so an undeclared name is shown only if it
+// looks like a name (see `filter_is_showable` and `format_is_showable`).
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+
+comptime CHECK_LINE_CAP: i64 = 1073741824   // 1 GiB: a longer line is reported as too long, not held in memory
+comptime REMEMBER_CAP: i64 = 67108864       // 64 MiB of names for each "said once" list, so a broken file can't fill the memory
+
+// How many values a field must have: its `Number=` in the header
+comptime N_ANY: i64 = 0        // Number=. (or something we don't know): never checked
+comptime N_FIXED: i64 = 1      // Number=3: exactly that many
+comptime N_A: i64 = 2          // Number=A: one per ALT allele
+comptime N_R: i64 = 3          // Number=R: one per allele, REF included
+comptime N_G: i64 = 4          // Number=G: one per possible genotype
+
+// What a value must look like: its `Type=` in the header
+comptime TYPE_ANY: i64 = 0     // String (or something we don't know): never checked
+comptime TYPE_INTEGER: i64 = 1
+comptime TYPE_FLOAT: i64 = 2
+comptime TYPE_FLAG: i64 = 3
+comptime TYPE_CHARACTER: i64 = 4
+
+// One ##INFO or ##FORMAT line of the header: what it promises about a field
+struct Field {
+    id: String,
+    rule: Rule,
+}
+
+// The part of that promise every value is checked against: how many, and of what kind
+struct Rule {
+    number: i64,        // one of the N_ values
+    count: i64,         // the number itself, for N_FIXED
+    kind: i64,          // one of the TYPE_ values
+}
+
+// Names we have already spoken about, so each is said once
+struct Remembered {
+    names: collections::HashSet[String],
+    bytes: i64,
+}
+
+impl Remembered {
+    // Is this the first time we see this name? Past the memory limit nothing new is kept, so a name
+    // may then be reported more than once: repeated, never missed.
+    fn is_new(mut self, b: Bytes) -> bool {
+        if self.names.contains(name_of(b)) {
+            return false
+        }
+        if self.bytes + b.len() <= REMEMBER_CAP {
+            self.bytes += b.len()
+            self.names.insert(b.text_lossy())
+        }
+        return true
+    }
+}
+
+// Everything the checker knows while it walks down the file
+struct Checker {
+    line: i64,                                  // the line we are on, counted from 1
+    records: i64,
+    problems: i64,
+    said_cr: bool,                              // the "said once" notes about the whole file
+    said_no_header: bool,
+    has_header: bool,                           // the #CHROM line has been seen
+    samples: Vec[String],                       // the names in the #CHROM line
+    info_at: collections::HashMap[String, i64], // INFO key -> its place in `info`
+    info: Vec[Field],
+    format_at: collections::HashMap[String, i64],
+    format: Vec[Field],
+    filters: collections::HashSet[String],      // FILTERs with a ##FILTER line
+    contigs: collections::HashSet[String],      // CHROMs with a ##contig line
+    seen_info: Remembered,                      // undeclared names already reported
+    seen_format: Remembered,
+    seen_filters: Remembered,
+    seen_chroms: Remembered,                    // every CHROM that has had records
+    chrom: Bytes,                               // the CHROM and POS of the record before this one
+    has_chrom: bool,
+    pos: i64,                                   // -1: no usable POS yet in this block
+    // FORMAT is nearly always the same as on the line before, so what it means is worked out once
+    fmt_known: bool,
+    fmt_text: Bytes,
+    fmt_fields: Vec[i64],                       // each FORMAT key's place in `format`; -1: undeclared
+    fmt_gt: i64,                                // which key is GT; -1: none
+    fmt_has_g: bool,                            // does any key have Number=G?
+}
+
+// ── Small questions about bytes ──────────────────────────────────────────────────────────────
+
+fn is_word(b: Bytes, word: String) -> bool {
+    return b.len() == word.bytes.len() && b.starts_with(word.bytes)
+}
+
+fn is_dot(b: Bytes) -> bool {               // "." alone means "missing" everywhere in a VCF
+    return b.len() == 1 && b[0] == 46
+}
+
+fn is_digit(b: u8) -> bool {
+    return b >= 48 && b <= 57
+}
+
+fn is_letter(b: u8) -> bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+// A run of at least one A/C/G/T/N, any case
+fn is_bases(b: Bytes) -> bool {
+    let n = b.len()
+    let mut i = 0
+    while i < n {
+        let u = b[i] | 32                   // the same letter in lower case
+        if u != 97 && u != 99 && u != 103 && u != 116 && u != 110 {
+            return false
+        }
+        i += 1
+    }
+    return n > 0
+}
+
+fn is_digits(b: Bytes) -> bool {
+    let n = b.len()
+    let mut i = 0
+    while i < n {
+        if !is_digit(b[i]) {
+            return false
+        }
+        i += 1
+    }
+    return n > 0
+}
+
+// The number a run of digits writes. One too big to matter stops at 10^18, so no length of
+// digits can overflow.
+fn digits_value(b: Bytes) -> i64 {
+    let n = b.len()
+    let mut v: i64 = 0
+    let mut i = 0
+    while i < n {
+        if v >= 100000000000000000 {
+            return 1000000000000000000
+        }
+        v = v * 10 + (b[i] as i64) - 48
+        i += 1
+    }
+    return v
+}
+
+// A VCF Integer: digits with an optional sign, and small enough for the 32 bits VCF gives it
+// (4.3 §1.3 keeps the lowest eight values for itself)
+fn is_integer(b: Bytes) -> bool {
+    let n = b.len()
+    if n == 0 {
+        return false
+    }
+    let from = if b[0] == 45 || b[0] == 43 { 1 } else { 0 }
+    let digits = b[from..<n]
+    if !is_digits(digits) {
+        return false
+    }
+    let most = if b[0] == 45 { 2147483640 } else { 2147483647 }
+    return digits_value(digits) <= most
+}
+
+// A VCF Float, as VCF 4.3 §1.3 writes it: 12, -0.5, .5, 1e-05, and Inf / Infinity / NaN in any case
+fn is_float(b: Bytes) -> bool {
+    let n = b.len()
+    let mut i = 0
+    if n > 0 && (b[0] == 45 || b[0] == 43) {
+        i = 1
+    }
+    if i < n && is_letter(b[i]) {
+        let word = b[i..<n]
+        return word.eq_ignore_ascii_case("inf".bytes) || word.eq_ignore_ascii_case("nan".bytes) || word.eq_ignore_ascii_case("infinity".bytes)
+    }
+    let mut last_was_digit = false          // the main part has to end on a digit: "1." isn't a number here
+    let mut points = 0
+    while i < n && (is_digit(b[i]) || b[i] == 46) {
+        if b[i] == 46 {
+            points += 1
+            last_was_digit = false
+        } else {
+            last_was_digit = true
+        }
+        i += 1
+    }
+    if !last_was_digit || points > 1 {
+        return false
+    }
+    if i == n {
+        return true
+    }
+    if b[i] != 101 && b[i] != 69 {          // "e" or "E": an exponent follows
+        return false
+    }
+    i += 1
+    if i < n && (b[i] == 45 || b[i] == 43) {
+        i += 1
+    }
+    return is_digits(b[i..<n])
+}
+
+// QUAL: a number that is not below zero ("-0" is zero, "NaN" is not a number)
+fn is_quality(b: Bytes) -> bool {
+    if !is_float(b) {
+        return false
+    }
+    let n = b.len()
+    let first = if b[0] == 45 || b[0] == 43 { 1 } else { 0 }
+    if is_letter(b[first]) {
+        return b[0] != 45 && (b[first] == 73 || b[first] == 105)      // "I": infinity
+    }
+    if b[0] != 45 {
+        return true
+    }
+    let mut i = 1
+    while i < n && b[i] != 101 && b[i] != 69 {
+        if is_digit(b[i]) && b[i] != 48 {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+// One character, which may take several bytes; VCF 4.3 also writes special ones as %3A
+fn is_character(b: Bytes) -> bool {
+    if b.len() == 1 || (b.len() == 3 && b[0] == 37) {
+        return true
+    }
+    let t = b.text() catch { return false }
+    return t.scalars.count() == 1
+}
+
+// "chr7:55000" inside a breakend: a contig, a colon, a position
+fn is_mate(b: Bytes) -> bool {
+    let n = b.len()
+    let mut colon = -1
+    let mut i = 0
+    while i < n {
+        if b[i] == 91 || b[i] == 93 {
+            return false                    // a second pair of brackets inside
+        }
+        if b[i] == 58 {
+            colon = i                       // the last colon: contig names may hold colons too
+        }
+        i += 1
+    }
+    return colon > 0 && is_digits(b[colon + 1..<n])
+}
+
+// "<DEL>", "<*>", "<NON_REF>": a name in angle brackets
+fn is_symbolic(a: Bytes) -> bool {
+    let n = a.len()
+    if n < 3 || a[0] != 60 || a[n - 1] != 62 {
+        return false
+    }
+    let mut i = 1
+    while i < n - 1 {
+        if a[i] == 60 || a[i] == 62 {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+// A breakend, the VCF way to say "this end is joined to another place" (§5.4). With t for bases:
+//   t[p[   t]p]   [p[t   ]p]t     joined to position p
+//   t.     .t                     the other side is unknown
+//   t<ID>                         an insertion from an assembly file
+fn is_breakend(a: Bytes) -> bool {
+    let n = a.len()
+    if n < 2 {
+        return false
+    }
+    if a[0] == 91 || a[0] == 93 {           // starts with "[" or "]"
+        let close = a.find(a[0]; from: 1) ?? return false
+        let bases = a[close + 1..<n]
+        return is_mate(a[1..<close]) && (is_bases(bases) || is_dot(bases))
+    }
+    let last = a[n - 1]
+    if last == 91 || last == 93 {           // ends with "[" or "]"
+        let open = a.find(last) ?? return false
+        if open >= n - 1 {
+            return false
+        }
+        let bases = a[0..<open]
+        return is_mate(a[open + 1..<n - 1]) && (is_bases(bases) || is_dot(bases))
+    }
+    if a[0] == 46 {
+        return is_bases(a[1..<n])
+    }
+    if last == 46 {
+        return is_bases(a[0..<n - 1])
+    }
+    if last == 62 {
+        let open = a.find(60) ?? return false
+        return is_bases(a[0..<open]) && is_symbolic(a[open..<n])
+    }
+    return false
+}
+
+// ── What may be printed ──────────────────────────────────────────────────────────────────────
+
+// Text for looking names up. Bytes that aren't UTF-8 become "�", so any name can be looked up.
+fn name_of(b: Bytes) -> String {
+    return b.text() catch { b.text_lossy() }
+}
+
+// A name from the header, safe to put in a report: control characters could move the cursor or
+// break the columns, and a name can be megabytes long
+fn shown(name: String) -> String {
+    let short: String = name.scalars.take(100).collect()
+    let safe = text::escape_control(short)
+    if name.bytes.len() > short.bytes.len() {
+        return f"{safe}…"
+    }
+    return safe
+}
+
+// Letters, digits, "_" and "." (for a FILTER also "-" and "+"), starting with a letter or "_":
+// how VCF 4.3 §1.6 writes a key. Genotypes (0/1), numbers and lists never look like this.
+fn is_plain_name(b: Bytes, dashes: bool) -> bool {
+    let n = b.len()
+    if n == 0 || n > 100 || !(is_letter(b[0]) || b[0] == 95) {
+        return false
+    }
+    let mut i = 1
+    while i < n {
+        let x = b[i]
+        if !(is_letter(x) || is_digit(x) || x == 95 || x == 46 || (dashes && (x == 45 || x == 43))) {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+// FILTER names may be printed only if EVERY name in the column looks like one: "DP=10;high" is
+// INFO in the wrong column, and "high" is part of a value. All bases ("CAT") could be an allele.
+fn filter_is_showable(f: Bytes) -> bool {
+    let n = f.len()
+    let mut start = 0
+    while start <= n {
+        let end = f.find(59; from: start) ?? n
+        let one = f[start..<end]
+        if !one.is_empty() && !is_dot(one) && (!is_plain_name(one, true) || is_bases(one)) {
+            return false
+        }
+        start = end + 1
+    }
+    return true
+}
+
+// FORMAT keys may be printed only if EVERY key in the column looks like one: "0/1:35:het" is
+// somebody's genotype in the wrong column, and "het" is part of it. All bases ("CAT") could be an
+// allele; "GT" is made of bases too, but it is the one key everybody has.
+fn format_is_showable(f: Bytes) -> bool {
+    if is_bases(f) && !is_word(f, "GT") {
+        return false
+    }
+    let n = f.len()
+    let mut start = 0
+    while start <= n {
+        let end = f.find(58; from: start) ?? n
+        if !is_plain_name(f[start..<end], false) {
+            return false
+        }
+        start = end + 1
+    }
+    return true
+}
+
+// Print one problem
+fn say(mut c: Checker, column: String, kind: String, detail: String) throws {
+    c.problems += 1
+    println(f"{c.line}\t{column}\t{kind}\t{detail}")
+}
+
+// "sample:NA12878"; a column the header has no name for is "sample:#2"
+fn sample_column(c: Checker, sample: i64) -> String {
+    if sample < c.samples.len() {
+        return f"sample:{shown(c.samples[sample])}"
+    }
+    return f"sample:#{sample + 1}"
+}
+
+fn value_column(c: Checker, sample: i64) -> String {
+    if sample < 0 {
+        return "INFO"
+    }
+    return sample_column(c, sample)
+}
+
+// "INFO/AF" or "FORMAT/AD". `at` is the field's place in the header's list.
+fn value_name(c: Checker, at: i64, sample: i64) -> String {
+    if sample < 0 {
+        return f"INFO/{shown(c.info[at].id)}"
+    }
+    return f"FORMAT/{shown(c.format[at].id)}"
+}
+
+// ── The header ───────────────────────────────────────────────────────────────────────────────
+
+// Is this exactly ##fileformat=VCFv4.<number>?
+fn is_fileformat_4(b: Bytes) -> bool {
+    let start = "##fileformat=VCFv4.".bytes
+    return b.starts_with(start) && is_digits(b[start.len()..<b.len()])
+}
+
+fn number_kind(b: Bytes) -> i64 {
+    if is_word(b, "A") { return N_A }
+    if is_word(b, "R") { return N_R }
+    if is_word(b, "G") { return N_G }
+    if is_digits(b) { return N_FIXED }
+    return N_ANY
+}
+
+fn type_kind(b: Bytes) -> i64 {
+    if is_word(b, "Integer") { return TYPE_INTEGER }
+    if is_word(b, "Float") { return TYPE_FLOAT }
+    if is_word(b, "Flag") { return TYPE_FLAG }
+    if is_word(b, "Character") { return TYPE_CHARACTER }
+    return TYPE_ANY
+}
+
+// One "##" line. INFO, FORMAT, FILTER and contig lines are remembered, because the records are
+// checked against them.
+fn check_meta(b: Bytes, mut c: Checker) throws {
+    let n = b.len()
+    let eq = b.find(61) ?? -1
+    if eq < 2 {
+        say(c, "-", "bad-header-line", "meta line has no =")
+        return
+    }
+    let key = b[2..<eq]
+    let is_info = is_word(key, "INFO")
+    let is_format = is_word(key, "FORMAT")
+    let is_filter = is_word(key, "FILTER")
+    let known = is_info || is_format || is_filter || is_word(key, "contig")
+    if eq + 1 >= n || b[eq + 1] != 60 {     // no "<": free text such as ##source=…
+        if known {
+            say(c, "-", "bad-header-line", "INFO, FORMAT, FILTER or contig line has no ID")
+        }
+        return
+    }
+    // <ID=AF,Number=A,Type=Float,Description="any text, even , and >">
+    // Walk it once, noting ID, Number and Type; inside quotes nothing counts as punctuation.
+    let mut id_start = 0                            // where each one's value starts and ends
+    let mut id_end = 0
+    let mut number_start = 0
+    let mut number_end = 0
+    let mut type_start = 0
+    let mut type_end = 0
+    let mut start = eq + 2
+    let mut i = start
+    let mut part_eq = -1
+    let mut quoted = false
+    let mut closed = false
+    while i <= n && !closed {
+        let mut x: u8 = 44                          // the end of the line ends the last part, as a "," does
+        if i < n {
+            x = b[i]
+        }
+        if quoted && i < n {
+            if x == 92 {                            // backslash: the next character is only text
+                i += 1
+            } else if x == 34 {
+                quoted = false
+            }
+        } else if x == 34 {
+            quoted = true
+        } else if x == 61 && part_eq < 0 {
+            part_eq = i
+        } else if x == 44 || x == 62 {
+            if part_eq >= start {
+                let name = b[start..<part_eq]
+                if is_word(name, "ID") {
+                    id_start = part_eq + 1
+                    id_end = i
+                } else if is_word(name, "Number") {
+                    number_start = part_eq + 1
+                    number_end = i
+                } else if is_word(name, "Type") {
+                    type_start = part_eq + 1
+                    type_end = i
+                }
+            }
+            closed = x == 62
+            start = i + 1
+            part_eq = -1
+        }
+        i += 1
+    }
+    if !closed {
+        say(c, "-", "bad-header-line", "meta line opens < and never closes it")
+    }
+    if !known {
+        return
+    }
+    if id_start == id_end {
+        if closed {
+            say(c, "-", "bad-header-line", "INFO, FORMAT, FILTER or contig line has no ID")
+        }
+        return
+    }
+    let name = b[id_start..<id_end].text_lossy()    // a copy of our own: the line itself is gone after this
+    if is_info || is_format {
+        let number = b[number_start..<number_end]
+        let count = if is_digits(number) { digits_value(number) } else { 0 }
+        let field = Field { id: name.clone(), rule: Rule { number: number_kind(number), count: count, kind: type_kind(b[type_start..<type_end]) } }
+        // a key declared twice keeps its first meaning
+        if is_info {
+            if !c.info_at.contains_key(name) {
+                c.info_at.insert(name, c.info.len())
+                c.info.push(field)
+            }
+        } else if !c.format_at.contains_key(name) {
+            c.format_at.insert(name, c.format.len())
+            c.format.push(field)
+            c.fmt_known = false             // what the last FORMAT column meant may have changed
+        }
+    } else if is_filter {
+        c.filters.insert(name)
+    } else {
+        c.contigs.insert(name)
+    }
+}
+
+// The #CHROM line: every column after the ninth is a sample's name
+fn read_column_header(b: Bytes, mut c: Checker) {
+    c.has_header = true
+    c.samples.clear()
+    let n = b.len()
+    let mut col = 0
+    let mut start = 0
+    while start <= n {
+        let end = b.find(TAB; from: start) ?? n
+        if col >= 9 {
+            c.samples.push(b[start..<end].text_lossy())
+        }
+        col += 1
+        start = end + 1
+    }
+}
+
+// ── The columns of a record ──────────────────────────────────────────────────────────────────
+
+fn check_chrom(b: Bytes, mut c: Checker) throws {
+    if c.has_chrom && b == c.chrom {
+        return                              // same CHROM as the line before: nothing new to say
+    }
+    let name = name_of(b)
+    if c.seen_chroms.is_new(b) {
+        if !c.contigs.contains(name) {
+            say(c, "CHROM", "undeclared-contig", "CHROM has no ##contig line")
+        }
+    } else {
+        say(c, "CHROM", "unsorted", "this CHROM's block starts again after another CHROM")
+    }
+    c.chrom = b.clone()
+    c.has_chrom = true
+    c.pos = -1
+}
+
+fn check_pos(b: Bytes, mut c: Checker) throws {
+    if !is_digits(b) {
+        say(c, "POS", "bad-pos", "POS is not an integer >= 0")
+        return
+    }
+    let pos = digits_value(b)
+    if pos < c.pos {
+        say(c, "POS", "unsorted", "POS goes backwards within its CHROM")
+    }
+    c.pos = pos
+}
+
+// ALT: check each allele, and hand back how many there are ("." means none)
+fn check_alt(a: Bytes, r: Bytes, mut c: Checker) -> i64 throws {
+    if is_dot(a) {
+        return 0
+    }
+    let n = a.len()
+    let many = (a.find(44) ?? -1) >= 0
+    let mut seen: collections::HashMap[String, i64] = collections::HashMap()   // allele -> its number
+    let mut said_dot = false
+    let mut allele = 0
+    let mut start = 0
+    while start <= n {
+        let end = a.find(44; from: start) ?? n
+        let one = a[start..<end]
+        allele += 1
+        start = end + 1
+        if is_dot(one) {
+            if !said_dot {
+                say(c, "ALT", "bad-alt-set", ". alongside other ALT alleles")
+                said_dot = true
+            }
+            continue
+        }
+        let bases = is_bases(one)
+        let star = one.len() == 1 && one[0] == 42
+        if !bases && !star && !is_symbolic(one) && !is_breakend(one) {
+            say(c, "ALT", "bad-alt", f"ALT allele {allele} is not bases, ., *, <ID> or a breakend")
+        } else if bases && one.eq_ignore_ascii_case(r) {
+            say(c, "ALT", "bad-alt-set", f"ALT allele {allele} equals REF")
+        } else if many {
+            // bases mean the same in either case (a = A); names in <> don't
+            let mut name = one.text_lossy()
+            if bases {
+                name = name.to_uppercase()
+            }
+            let first = seen.get(name) ?? 0
+            if first > 0 {
+                say(c, "ALT", "bad-alt-set", f"ALT allele {allele} repeats allele {first}")
+            } else {
+                seen.insert(name, allele)
+            }
+        }
+    }
+    return allele
+}
+
+fn check_filter(b: Bytes, mut c: Checker) throws {
+    if is_word(b, "PASS") || is_dot(b) {
+        return
+    }
+    let showable = filter_is_showable(b)
+    let n = b.len()
+    let mut start = 0
+    while start <= n {
+        let end = b.find(59; from: start) ?? n
+        let one = b[start..<end]
+        start = end + 1
+        if one.is_empty() || is_word(one, "PASS") || is_dot(one) {
+            continue
+        }
+        let name = name_of(one)
+        if !c.filters.contains(name) && c.seen_filters.is_new(one) {
+            if showable {
+                say(c, "FILTER", "undeclared-filter", f"FILTER {name} has no ##FILTER line")
+            } else {
+                say(c, "FILTER", "undeclared-filter", "a FILTER has no ##FILTER line (not shown: the column does not look like FILTER names)")
+            }
+        }
+    }
+}
+
+// One field's value (from INFO, or from one sample) against what its header line promises.
+// `at` is the field's place in the header's list; `sample` is -1 for INFO. `genotypes` is how many values Number=G needs, -1 when we can't know.
+fn check_value(v: Bytes, f: Rule, at: i64, sample: i64, n_alt: i64, genotypes: i64, mut c: Checker) throws {
+    if is_dot(v) {
+        return                              // missing: nothing to count, nothing to parse
+    }
+    let mut need = -1
+    if f.number == N_FIXED {
+        need = f.count
+    } else if f.number == N_A {
+        need = n_alt
+    } else if f.number == N_R {
+        need = n_alt + 1
+    } else if f.number == N_G {
+        need = genotypes
+    }
+    let n = v.len()
+    if need >= 0 {
+        let mut values = 1
+        let mut comma = v.find(44) ?? n
+        while comma < n {
+            values += 1
+            comma = v.find(44; from: comma + 1) ?? n
+        }
+        if values != need {
+            let mut number = f"{f.count}"
+            if f.number == N_A {
+                number = "A"
+            } else if f.number == N_R {
+                number = "R"
+            } else if f.number == N_G {
+                number = "G"
+            }
+            say(c, value_column(c, sample), "bad-number", f"{value_name(c, at, sample)} has {values} values, Number={number} needs {need}")
+        }
+    }
+    if f.kind == TYPE_ANY || f.kind == TYPE_FLAG {
+        return
+    }
+    let mut value = 0
+    let mut start = 0
+    while start <= n {
+        let end = v.find(44; from: start) ?? n
+        let one = v[start..<end]
+        value += 1
+        start = end + 1
+        if is_dot(one) {
+            continue
+        }
+        if f.kind == TYPE_INTEGER {
+            if !is_integer(one) {
+                say(c, value_column(c, sample), "bad-type", f"{value_name(c, at, sample)} value {value} is not an Integer")
+            }
+        } else if f.kind == TYPE_FLOAT {
+            if !is_float(one) {
+                say(c, value_column(c, sample), "bad-type", f"{value_name(c, at, sample)} value {value} is not a Float")
+            }
+        } else if !is_character(one) {
+            say(c, value_column(c, sample), "bad-type", f"{value_name(c, at, sample)} value {value} is not a Character")
+        }
+    }
+}
+
+// INFO: "AF=0.5;DP=10;DB"
+fn check_info(b: Bytes, n_alt: i64, mut c: Checker) throws {
+    if is_dot(b) {
+        return
+    }
+    let n = b.len()
+    let mut start = 0
+    while start < n {
+        let end = b.find(59; from: start) ?? n
+        let entry = b[start..<end]
+        start = end + 1
+        if entry.is_empty() {
+            continue                        // ";;" or a ";" at the end: no field there
+        }
+        let size = entry.len()
+        let eq = entry.find(61) ?? size
+        let key = entry[0..<eq]
+        let name = name_of(key)
+        let at = c.info_at.get(name) ?? -1
+        if at < 0 {
+            if c.seen_info.is_new(key) {
+                // Without "=", this may be a piece of a value that held a stray ";": not shown
+                if eq == size {
+                    say(c, "INFO", "undeclared", "an INFO entry with no = has no ##INFO line (not shown: it could be part of a value)")
+                } else if is_plain_name(key, false) {
+                    say(c, "INFO", "undeclared", f"INFO/{name} has no ##INFO line")
+                } else {
+                    say(c, "INFO", "undeclared", "an INFO key has no ##INFO line (not shown: it does not look like a key)")
+                }
+            }
+            continue
+        }
+        let f = c.info[at].rule.clone()
+        if eq == size {
+            if f.kind != TYPE_FLAG {
+                say(c, "INFO", "bad-type", f"INFO/{shown(c.info[at].id)} has no value and is not a Flag")
+            }
+            continue
+        }
+        let v = entry[eq + 1..<size]
+        if f.kind != TYPE_FLAG {
+            check_value(v, f, at, -1, n_alt, -1, c)
+        } else if !is_dot(v) {
+            say(c, "INFO", "bad-type", f"INFO/{shown(c.info[at].id)} is a Flag and has a value")
+        }
+    }
+}
+
+// FORMAT: "GT:AD:PL", the names of what each sample column holds
+fn check_format(b: Bytes, mut c: Checker) throws {
+    if c.fmt_known && b == c.fmt_text {
+        if c.fmt_gt > 0 {
+            say(c, "FORMAT", "gt-not-first", f"GT is field {c.fmt_gt + 1} of FORMAT")
+        }
+        return
+    }
+    c.fmt_known = true
+    c.fmt_text = b.clone()
+    c.fmt_fields.clear()
+    c.fmt_gt = -1
+    c.fmt_has_g = false
+    if is_dot(b) || b.is_empty() {
+        return
+    }
+    let showable = format_is_showable(b)
+    let n = b.len()
+    let mut start = 0
+    while start <= n {
+        let end = b.find(58; from: start) ?? n
+        let key = b[start..<end]
+        start = end + 1
+        let name = name_of(key)
+        let at = c.format_at.get(name) ?? -1
+        if at >= 0 {
+            if c.format[at].rule.number == N_G {
+                c.fmt_has_g = true
+            }
+        } else if c.seen_format.is_new(key) {
+            if showable {
+                say(c, "FORMAT", "undeclared", f"FORMAT/{name} has no ##FORMAT line")
+            } else {
+                say(c, "FORMAT", "undeclared", "a FORMAT key has no ##FORMAT line (not shown: the column does not look like FORMAT keys)")
+            }
+        }
+        if c.fmt_gt < 0 && is_word(key, "GT") {
+            c.fmt_gt = c.fmt_fields.len()
+            if c.fmt_gt > 0 {
+                say(c, "FORMAT", "gt-not-first", f"GT is field {c.fmt_gt + 1} of FORMAT")
+            }
+        }
+        c.fmt_fields.push(at)
+    }
+}
+
+// Does this genotype ("0/1", "1|2", "./.") name an allele that isn't there?
+fn gt_out_of_range(gt: Bytes, n_alt: i64) -> bool {
+    let n = gt.len()
+    let mut start = 0
+    let mut i = 0
+    while i <= n {
+        if i == n || gt[i] == 47 || gt[i] == 124 {      // "/" or "|"
+            let one = gt[start..<i]
+            if is_digits(one) && digits_value(one) > n_alt {
+                return true
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    return false
+}
+
+// How many values Number=G needs: the number of different genotypes that many alleles can make at
+// this sample's ploidy (one ALT, diploid: 0/0 0/1 1/1, so 3). The ploidy is read from the
+// genotype's shape. -1 when the genotype is missing, since then nobody can know.
+fn genotypes_needed(gt: Bytes, n_alt: i64) -> i64 {
+    let n = gt.len()
+    if n == 0 || is_dot(gt) {
+        return -1
+    }
+    let mut ploidy = 1
+    let mut i = 1                           // from 1: VCF 4.4 may put a phase mark in front
+    while i < n {
+        if gt[i] == 47 || gt[i] == 124 {
+            ploidy += 1
+        }
+        i += 1
+    }
+    if n_alt == 0 {
+        return 1
+    }
+    let mut need = 1
+    let mut k = 1
+    while k <= ploidy {
+        need = need * (n_alt + k) / k
+        if need > 1000000000 {
+            return need                     // more values than any line we read can hold: big enough
+        }
+        k += 1
+    }
+    return need
+}
+
+// One sample's column: "0/1:5,5:0,10,100", in FORMAT's order. Values left off the end are legal.
+fn check_sample(b: Bytes, sample: i64, n_alt: i64, mut c: Checker) throws {
+    let n = b.len()
+    let fields = c.fmt_fields.len()
+    // the genotype first, wherever it stands: Number=G needs its ploidy
+    let mut genotypes = -1
+    if c.fmt_has_g && c.fmt_gt >= 0 {
+        let mut skip = c.fmt_gt
+        let mut at = 0
+        while skip > 0 && at <= n {
+            at = (b.find(58; from: at) ?? n) + 1
+            skip -= 1
+        }
+        if at <= n {
+            let end = b.find(58; from: at) ?? n
+            genotypes = genotypes_needed(b[at..<end], n_alt)
+        }
+    }
+    let mut k = 0
+    let mut start = 0
+    while k < fields && start <= n {
+        let end = b.find(58; from: start) ?? n
+        let v = b[start..<end]
+        if k == c.fmt_gt && gt_out_of_range(v, n_alt) {
+            say(c, sample_column(c, sample), "gt-allele-range", f"GT names an allele above the {n_alt} ALT allele(s)")
+        }
+        let at = c.fmt_fields[k]
+        if at >= 0 {
+            let f = c.format[at].rule.clone()
+            check_value(v, f, at, sample, n_alt, genotypes, c)
+        }
+        k += 1
+        start = end + 1
+    }
+}
+
+// ── A whole line ─────────────────────────────────────────────────────────────────────────────
+
+fn say_bad_byte(bad_byte: i64, mut c: Checker) throws {
+    if bad_byte > 0 {
+        say(c, "-", "not-utf8", f"byte {bad_byte} is not UTF-8")
+    }
+}
+
+fn say_cr(cr: bool, mut c: Checker) throws {
+    if cr && !c.said_cr {
+        c.said_cr = true
+        say(c, "-", "trailing-cr", "line ends in \\r (Windows line ending); not repeated for later lines")
+    }
+}
+
+// One data line. `bad_byte` and `cr` are what we already know about the whole line.
+fn check_record(b: Bytes, bad_byte: i64, cr: bool, mut c: Checker) throws {
+    c.records += 1
+    let n = b.len()
+    if !c.has_header && !c.said_no_header {
+        c.said_no_header = true
+        say(c, "-", "no-column-header", "data before the #CHROM line")
+    }
+    let mut columns = 0                     // an empty line has none
+    if n > 0 {
+        columns = b.find_all(bytes::ByteSet([9])).count() + 1
+    }
+    if columns < 8 {
+        say(c, "-", "too-few-columns", f"{columns} columns, a data line needs 8")
+        say_cr(cr, c)
+        return                              // we can't know which columns these are, so nothing else is said
+    }
+    let samples = if columns > 9 { columns - 9 } else { 0 }
+    if samples != c.samples.len() {
+        say(c, "-", "sample-count", f"{samples} sample columns, #CHROM names {c.samples.len()}")
+    }
+    say_bad_byte(bad_byte, c)
+    say_cr(cr, c)
+
+    // walk the columns from left to right, so problems come out in that order
+    let mut ref_start = 0
+    let mut ref_end = 0
+    let mut n_alt = 0
+    let mut col = 0
+    let mut start = 0
+    while start <= n {
+        let end = b.find(TAB; from: start) ?? n
+        let v = b[start..<end]
+        if col >= 9 {
+            check_sample(v, col - 9, n_alt, c)
+        } else if col == 0 {
+            check_chrom(v, c)
+        } else if col == 1 {
+            check_pos(v, c)
+        } else if col == 3 {
+            ref_start = start
+            ref_end = end
+            if v.is_empty() {
+                say(c, "REF", "bad-ref", "REF is empty")
+            } else if !is_bases(v) {
+                say(c, "REF", "bad-ref", "REF has a character that is not A/C/G/T/N")
+            }
+        } else if col == 4 {
+            n_alt = check_alt(v, b[ref_start..<ref_end], c)
+        } else if col == 5 {
+            if !is_dot(v) && !is_quality(v) {
+                say(c, "QUAL", "bad-qual", "QUAL is not . or a number >= 0")
+            }
+        } else if col == 6 {
+            check_filter(v, c)
+        } else if col == 7 {
+            check_info(v, n_alt, c)
+        } else if col == 8 {
+            check_format(v, c)
+        }
+        col += 1
+        start = end + 1
+    }
+}
+
+// Where the first byte that isn't UTF-8 stands, counted from 1; 0 when all is well
+fn first_bad_byte(b: Bytes) -> i64 {
+    let _text = b.text() catch {
+        match error {
+            io::IoError::NotText(bad) => return bad.offset + 1
+            else => return 1
+        }
+    }
+    return 0
+}
+
+fn check_line(whole: Bytes, mut c: Checker) throws {
+    c.line += 1
+    let mut n = whole.len()
+    let cr = n > 0 && whole[n - 1] == 13    // a Windows line ending: noted once, then read without it
+    if cr {
+        n -= 1
+    }
+    let mut from = 0
+    if c.line == 1 {
+        if !is_fileformat_4(whole[0..<n]) {
+            say(c, "-", "no-fileformat", "first line is not ##fileformat=VCFv4.x")
+        }
+        // some editors put three invisible bytes (a "BOM") in front of the first line
+        if n >= 3 && whole[0] == 239 && whole[1] == 187 && whole[2] == 191 {
+            from = 3
+        }
+    }
+    let b = whole[from..<n]
+    let bad_byte = first_bad_byte(whole)
+    if b.is_empty() || b[0] != 35 {
+        check_record(b, bad_byte, cr, c)
+        return
+    }
+    if b.len() > 1 && b[1] == 35 {
+        check_meta(b, c)
+    } else if b.starts_with("#CHROM\t".bytes) || is_word(b, "#CHROM") {
+        read_column_header(b, c)
+    }
+    say_bad_byte(bad_byte, c)
+    say_cr(cr, c)
+}
+
+// The start of a line whose end has not arrived yet
+struct LineStart {
+    bytes: Vec[u8],
+    length: i64,                            // goes on counting when the line is too long to keep
+    is_header: bool,
+}
+
+impl LineStart {
+    fn add(mut self, piece: Bytes) {
+        if self.length == 0 && !piece.is_empty() {
+            self.is_header = piece[0] == 35
+        }
+        self.length += piece.len()
+        if self.length <= CHECK_LINE_CAP {
+            for b in piece {
+                self.bytes.push(b)
+            }
+        } else {
+            self.bytes = []                 // over the limit: give the memory back, only count
+        }
+    }
+}
+
+fn no_line() -> LineStart {
+    return LineStart { bytes: [], length: 0, is_header: false }
+}
+
+// The held line is complete: check it
+fn check_held(held: LineStart, mut c: Checker) throws {
+    if held.length <= CHECK_LINE_CAP {
+        check_line(Bytes(held.bytes), c)
+    } else {
+        c.line += 1
+        if !held.is_header {
+            c.records += 1
+        }
+        say(c, "-", "line-too-long", f"{held.length} bytes; a line over {CHECK_LINE_CAP} bytes is not checked")
+    }
+}
+
+fn new_remembered() -> Remembered {
+    return Remembered { names: collections::HashSet(), bytes: 0 }
+}
+
+fn run_check() throws {
+    let nothing: Vec[u8] = []
+    let empty = Bytes(nothing)
+    let mut c = Checker {
+        line: 0, records: 0, problems: 0,
+        said_cr: false, said_no_header: false, has_header: false,
+        samples: [],
+        info_at: collections::HashMap(), info: [],
+        format_at: collections::HashMap(), format: [],
+        filters: collections::HashSet(), contigs: collections::HashSet(),
+        seen_info: new_remembered(), seen_format: new_remembered(),
+        seen_filters: new_remembered(), seen_chroms: new_remembered(),
+        chrom: empty.clone(), has_chrom: false, pos: -1,
+        fmt_known: false, fmt_text: empty, fmt_fields: [], fmt_gt: -1, fmt_has_g: false,
+    }
+    // The input arrives in chunks, and a chunk rarely ends where a line does. Lines that lie whole
+    // inside a chunk are checked right there; the start of the last one waits in `held` for its end.
+    // (`io::byte_lines`, which --stats uses, would do this for us, but in Nikaia 3d98507 it searches
+    // a long line again from its start with every chunk: 25 seconds for one line of 256 MiB.)
+    let mut held = no_line()
+    for chunk in io::bytes() {
+        let n = chunk.len()
+        let mut start = 0
+        while start < n {
+            let end = chunk.find(10; from: start) ?? n
+            if !(0 <= start && start <= end && end <= chunk.len()) {
+                break                       // can't happen; Nikaia asks to see it checked before the cuts below
+            }
+            if end == n {
+                held.add(chunk[start..<end])
+            } else if held.length == 0 {
+                check_line(chunk[start..<end], c)
+            } else {
+                held.add(chunk[start..<end])
+                check_held(held, c)
+                held = no_line()
+            }
+            start = end + 1
+        }
+    }
+    if held.length > 0 {                    // the last line may have no newline after it
+        check_held(held, c)
+    }
+    if c.line == 0 {
+        c.line = 1
+        say(c, "-", "no-fileformat", "file is empty")
+    }
+    println(f"checked\t{c.records}\t{c.problems}")
+}
+
+// What to do is chosen on the command line. With no option it counts, as it always has.
+fn main(stats: bool = false, check: bool = false) throws {
+    if stats && check {
+        eprintln("choose one: --stats or --check (the input can only be read once)")
+        process::exit(2)
+    }
+    if check {
+        run_check()
+    } else {
+        run_stats()
+    }
 }

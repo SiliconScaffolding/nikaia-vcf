@@ -1,0 +1,12 @@
+use std::bytes
+fn main() throws {
+    let b = "ID=x,ID=y".bytes
+    let mut id = b[0..<0]
+    let mut i = 0
+    while i < 2 {
+        let value = b[i..<i + 2]
+        id = value.clone()
+        i += 1
+    }
+    println(id.len())
+}

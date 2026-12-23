@@ -1,0 +1,68 @@
+// 🌐 The browser's side of nikaia-vcf: the same counting, fed one chunk of the file at a time.
+//
+// The page owns the file and hands its bytes in; this keeps only the line that a chunk cut in two.
+// The counting itself is counting.nika, taken byte for byte from the command-line program.
+
+use std::bytes
+
+pub struct Counter {
+    tail: Vec[u8],
+    counts: Stats,
+}
+
+impl Counter {
+    pub extern fn new() -> Counter sync {
+        return Counter {
+            tail: [],
+            counts: Stats { samples: 0, records: 0, no_alts: 0, snps: 0, mnps: 0, indels: 0, others: 0, multi: 0, multi_snp: 0 },
+        }
+    }
+
+    /// Counts every line this chunk finishes, and keeps the unfinished rest for the next chunk.
+    pub extern fn feed(ref mut self, chunk: Bytes) sync {
+        let mut start = 0
+        for end in chunk.find_all(bytes::ByteSet(['\n']); scan: bytes::Scan::AfterHit) {
+            if self.tail.is_empty() {
+                count_line(chunk[start..<end], self.counts)
+            } else {
+                self.keep(chunk[start..<end])
+                self.count_tail()
+            }
+            start = end + 1
+        }
+        self.keep(chunk[start..<chunk.len()])
+    }
+
+    /// The records counted so far (for the page's progress line).
+    pub extern fn records(ref self) -> i64 sync {
+        return self.counts.records
+    }
+
+    /// Counts the last line, if no newline ended it, and gives the nine counts
+    /// in the same text the command-line program prints.
+    pub extern fn report(ref mut self) -> String sync {
+        if !self.tail.is_empty() {
+            self.count_tail()
+        }
+        let s = self.counts
+        let a = f"samples\t{s.samples}\nrecords\t{s.records}\nno-ALTs\t{s.no_alts}\n"
+        let b = f"SNPs\t{s.snps}\nMNPs\t{s.mnps}\nindels\t{s.indels}\nothers\t{s.others}\n"
+        return f"{a}{b}multiallelic sites\t{s.multi}\nmultiallelic SNP sites\t{s.multi_snp}\n"
+    }
+
+    // A line over LINE_CAP is counted from its head, as the command-line program does.
+    fn keep(ref mut self, piece: Bytes) sync {
+        let room = LINE_CAP - self.tail.len()
+        if piece.len() <= room {
+            self.tail.extend(piece[0..<piece.len()])   // the bare `piece` stops the compiler (NK1343, 3d98507)
+        } else if room > 0 {
+            self.tail.extend(piece[0..<room])
+        }
+    }
+
+    fn count_tail(ref mut self) sync {
+        let line = Bytes(self.tail)
+        self.tail = []
+        count_line(line, self.counts)
+    }
+}

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The browser itself enforces the promise on this page: connect-src 'none' means no script here
+     can send or fetch anything, and form-action 'none' means nothing can be submitted. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Count a VCF file on your own computer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <h1>Count a VCF file</h1>
+  <p id="stays"><strong>Your file stays on this computer.</strong> This page reads it here, in your browser, and sends nothing anywhere.</p>
+
+  <div id="drop">
+    <label for="file">Choose a <code>.vcf</code> or <code>.vcf.gz</code> file</label>
+    <input type="file" id="file" aria-describedby="hint stays">
+    <p id="hint">You can also drop a file anywhere on this page.</p>
+  </div>
+  <noscript><p><strong>This page needs JavaScript</strong> to read a file.</p></noscript>
+
+  <section id="working" aria-labelledby="working-title" hidden>
+    <h2 id="working-title">Counting</h2>
+    <p id="which"></p>
+    <progress id="bar" max="100" value="0" aria-label="How much of the file has been read"></progress>
+    <p id="sofar"></p>
+    <button type="button" id="stop">Stop</button>
+  </section>
+
+  <p id="say" role="status"></p>
+  <p id="problem" role="alert"></p>
+
+  <section id="done" aria-labelledby="done-title" hidden>
+    <h2 id="done-title" tabindex="-1">Counts</h2>
+    <p id="about"></p>
+    <dl id="counts"></dl>
+    <p id="note"></p>
+    <p class="small">One record can be in several rows: a site with both a one-letter change and an insertion counts as a SNP and as an indel. The rules are those of <code>bcftools stats</code> 1.16.</p>
+  </section>
+</main>
+<footer>
+  <p class="small">The counting is written in Nikaia, a language by Keywan Ghadami, and runs here as WebAssembly. It is the same code as the <code>nikaia-vcf --stats</code> command. This page counts; it gives no medical information.</p>
+</footer>
+</body>
+</html>

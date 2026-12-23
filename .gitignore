@@ -4,3 +4,8 @@ __pycache__/
 *.vcf.gz
 *.tbi
 data/
+tests/check/
+web/big/
+web/logs/
+web/tests/made/
+web/tests/fixtures/

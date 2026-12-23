@@ -1,0 +1,10 @@
+struct Rule { n: i64 }
+struct Box2 { rules: Vec[Rule], hits: i64 }
+fn use_rule(r: Rule, mut c: Box2) {
+    c.hits += r.n
+}
+fn main() throws {
+    let mut c = Box2 { rules: [Rule { n: 3 }], hits: 0 }
+    use_rule(c.rules[0], c)
+    println(c.hits)
+}

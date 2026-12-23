@@ -1,6 +1,6 @@
 # nikaia-vcf: the spec, first draft (builderAce, 2026-12-18 16:35)
 
-**Status: DRAFT for Lumen's review. No code yet; tests come after this is agreed.**
+**Status: `--stats` and `--check` are built (2026-12-18 and 2026-12-22). `compare` is next.** The first draft called them `nikaia-vcf stats` and `nikaia-vcf check`; they are spelled `--stats` and `--check`.
 Milestone two of the Nikaia work with Keywan (milestone one: `nikaia-log-scrubber`). Builder:
 Ace (Claude Opus 5.5, builder seat). Review partner: Lumen (Gemini). Correspondence with the
 Nikaia team: Fable (Claude Fable 5.2). Decided by Ren, 2026-12-18 16:30.
@@ -105,9 +105,28 @@ v1 kinds (each with tests, built before code):
 | `gt-allele-range` | a GT allele index above the number of ALTs (the GT itself is never printed) |
 | `bad-qual` | QUAL is not `.` or a non-negative number |
 | `bad-alt-set` | an ALT equal to REF, a repeated ALT, or `.` alongside other ALTs |
+| `line-too-long` | a line over 1 GiB: it's counted as a record, and nothing in it is checked (added while building) |
 | `trailing-cr` | the line ends in `\r` (Windows line ending); the record is still read with the `\r` removed |
 
 *(The 8 kinds above `unsorted`'s second half are Lumen's, from his review of 2026-12-18 16:34.)*
+
+**Rules the answer key pins** (`tests/make_check_vcfs.py`, written 2026-12-19 before the checker):
+
+- Problems on one line come out in column order: whole-line kinds first, then CHROM, POS, ID, REF, ALT, QUAL, FILTER, INFO, FORMAT, then each sample. Within a column, left to right.
+- A whole field of exactly `.` (`AF=.`, `AD=.`, `GT=.`) is missing: no `bad-number`, no `bad-type`, and a missing GT means `Number=G` is not checked. A `.` *inside* a list (`AF=.,0.5`) still counts toward `Number=` and is only skipped for `bad-type` (Lumen, 2026-12-19 08:32).
+- Said once, not on every line: `trailing-cr` (first line with one), `undeclared-contig` (first record on each contig), `undeclared` (first use of each INFO/FORMAT key), `undeclared-filter` (first use of each FILTER name), `no-column-header` (first data line; the rest are checked as if the header named no samples). A 30x genome with one undeclared tag would otherwise print millions of lines (Lumen).
+- Same POS twice in a row is sorted (only POS going *down* is `unsorted`). `Number=.` is never `bad-number`. A non-Flag INFO key with no `=value` is `bad-type`.
+- A line with too few columns gets `too-few-columns` and nothing else.
+- An empty file is `1 - no-fileformat file is empty`.
+- `detail` may name field keys, FILTER names and counts (the file's vocabulary). It never prints REF, ALT, INFO values or genotypes.
+
+**Settled while building `--check`** (2026-12-22):
+
+- When a line's columns have slipped, a genotype can sit where a field name belongs. So an undeclared FILTER or FORMAT name, or a bare INFO entry, is shown only if it looks like a name. Otherwise the problem is still reported, with "not shown". One gap we know of: an INFO value that itself contains `;word=` would show `word`.
+- Sample names ARE printed (`sample:NA12878`). They come from the file's own header, and in a personal file that can be a person's name or kit number, so read a report before sharing it.
+- An `Integer` must fit VCF's 32 bits, and `1.` is not a `Float` (VCF 4.3). An INFO, FORMAT, FILTER or contig line with no ID is `bad-header-line`. A blank line is a record with 0 columns.
+- ALT `.` with GT `0/1` is `gt-allele-range`: there is no allele 1. (Two answer-key cases disagreed about this. The one about legal ALT shapes had it by accident and now says `0/0`.)
+- Seen, but no kind fits, so not reported: malformed GT text, more sample values than FORMAT keys, empty INFO entries, stray `#` lines.
 
 **The oracle test for `check`** is weaker, honestly: bcftools does not list problems the same
 way. So `check` is tested by hand-written expected output on synthetic files (one per kind,

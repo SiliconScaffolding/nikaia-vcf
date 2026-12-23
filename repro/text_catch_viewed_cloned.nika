@@ -1,0 +1,20 @@
+use std::io
+use std::collections
+struct Names { set: collections::HashSet[String] }
+fn name_of(b: Bytes) -> String {
+    return b.text() catch { b.text_lossy() }
+}
+fn remember(b: Bytes, mut n: Names) {
+    let name = name_of(b)
+    n.set.insert(name.clone())
+}
+fn each(b: Bytes, mut n: Names) {
+    remember(b[0..<b.len()], n)
+}
+fn main() throws {
+    let mut n = Names { set: collections::HashSet() }
+    for line in io::byte_lines() {
+        each(line.bytes, n)
+    }
+    println(n.set.len())
+}

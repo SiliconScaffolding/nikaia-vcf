@@ -1,0 +1,9 @@
+use std::io
+fn main(cap: i64) throws {
+    for line in io::byte_lines(line_cap: cap) {
+        println(f"line of {line.bytes.len()}")
+    } catch {
+        io::LineTooLong(t) => println(f"too long: {t.length}")
+        else => throw error
+    }
+}

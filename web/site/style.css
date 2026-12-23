@@ -1,0 +1,31 @@
+/* Nothing on this page moves: no animation, no transition, in any mode. */
+:root {
+  color-scheme: light dark;
+  --paper: #ffffff; --ink: #1d1828; --soft: #574f68; --line: #7b7190; --panel: #f5f1fb; --accent: #5b2a9d; --on-accent: #ffffff; --bad: #a1122a;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #16121f; --ink: #f0ecf7; --soft: #c3bad3; --line: #9388a8; --panel: #221c30; --accent: #cbaaff; --on-accent: #1a0f2c; --bad: #ff9dac; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1.0625rem/1.55 system-ui, sans-serif; overflow-wrap: anywhere; }
+main, footer { max-width: 42rem; margin: 0 auto; padding: 1rem clamp(0.5rem, 4vw, 1.5rem); }
+h1 { font-size: clamp(1.4rem, 6vw, 2rem); line-height: 1.2; margin: 1rem 0 0.75rem; }
+h2 { font-size: 1.25rem; margin: 1.5rem 0 0.5rem; }
+p { margin: 0 0 0.75rem; }
+p:empty { margin: 0; }
+[hidden] { display: none; }
+.small, #hint { color: var(--soft); font-size: 0.9375rem; }
+#drop { border: 2px dashed var(--line); border-radius: 1rem; background: var(--panel); padding: clamp(0.6rem, 4vw, 1.5rem); margin: 1rem 0; }
+#drop.over { border-style: solid; border-color: var(--accent); }
+#drop label { display: block; font-weight: 650; margin-bottom: 0.5rem; }
+#hint { margin: 0.5rem 0 0; }
+input[type=file] { display: block; width: 100%; max-width: 100%; font: inherit; color: inherit; padding: 0.35rem 0; }
+button, ::file-selector-button { font: inherit; font-weight: 650; min-height: 2.75rem; padding: 0.4rem 1rem; border: 2px solid var(--accent); border-radius: 0.75rem; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 0.5rem; }
+progress { display: block; width: 100%; height: 1.25rem; accent-color: var(--accent); margin-bottom: 0.5rem; }
+#problem { color: var(--bad); font-weight: 650; }
+dl { margin: 0 0 1rem; border-top: 1px solid var(--line); }
+dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+dt { flex: 1 1 8rem; font-weight: 650; }
+dt span { display: block; font-weight: 400; font-size: 0.9375rem; color: var(--soft); }
+dd { margin: 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; }

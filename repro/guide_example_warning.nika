@@ -1,0 +1,66 @@
+use std::bytes
+
+/// What the checker counts: header lines, records, and records with fewer
+/// than the five columns every VCF record has.
+pub struct Counts {
+    headers: i64,
+    records: i64,
+    short: i64,
+}
+
+impl Counts {
+    /// Counts one line, given without its newline.
+    fn line(ref mut self, line: Bytes) sync {
+        if line.len() == 0 {
+            return
+        }
+        if line[0] == '#' {
+            self.headers += 1
+            return
+        }
+        self.records += 1
+        if line.find_all(bytes::ByteSet(['\t'])).count() < 4 {
+            self.short += 1
+        }
+    }
+}
+
+/// The reader a page holds while it feeds a file in.
+pub struct Stats {
+    tail: Vec[u8],
+    counts: Counts,
+}
+
+impl Stats {
+    pub extern fn new() -> Stats sync {
+        return Stats { tail: [], counts: Counts { headers: 0, records: 0, short: 0 } }
+    }
+
+    /// Counts each line the chunk ends and keeps the rest for the next one.
+    pub extern fn feed(ref mut self, chunk: Bytes) sync {
+        let mut start = 0
+        for end in chunk.find_all(bytes::ByteSet(['\n']); scan: bytes::Scan::AfterHit) {
+            if self.tail.is_empty() {
+                self.counts.line(chunk[start..<end])
+            } else {
+                self.tail.extend(chunk[start..<end])
+                let line = Bytes(self.tail)
+                self.tail = []
+                self.counts.line(line)
+            }
+            start = end + 1
+        }
+        self.tail.extend(chunk[start..<chunk.len()])
+    }
+
+    /// Counts the last line, if no newline ended it, and says what it counted.
+    pub extern fn report(ref mut self) -> String sync {
+        if !self.tail.is_empty() {
+            let line = Bytes(self.tail)
+            self.tail = []
+            self.counts.line(line)
+        }
+        let counted = f"{self.counts.headers} header lines, {self.counts.records} records"
+        return f"{counted}, {self.counts.short} short"
+    }
+}

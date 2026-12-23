@@ -1,0 +1,7 @@
+[package]
+name = "vcfcount"
+version = "0.1.0"
+
+[build]
+target = "wasm32-unknown"
+artifact = "c-library"

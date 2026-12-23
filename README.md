@@ -8,13 +8,22 @@ A VCF reader written in **[Nikaia](https://github.com/Nikaia-Foundation/Nikaia)*
 
 **Speed, as measured** (same machine, same 2.8 GB decompressed file, best of 3): **nikaia-vcf 0.49 s** built with `--release`, 1.26 s with the default build, `bcftools stats` 4.28 s. It isn't like for like: bcftools computes a whole report, and this counts nine things. Every run, and why our first published number (5.87 s, "36% slower") was unfair to Nikaia, is in [bench/RESULTS_2026-12-22.md](bench/RESULTS_2026-12-22.md). `bench/giab_hg002.sh` reproduces it.
 
-🔨 Next: `--check` (one line per problem, never a genotype), then `compare` (the same person's genome from several companies).
+✅ **`--check` says everything that is wrong with a file**, one line per problem, and carries on. It never prints a base, an INFO value or a genotype. It does print sample names, and in a personal file that can be somebody's name, so look before you share a report. On HG002: 4,048,342 records, 0 problems, in about 4.1 s and 2.7 MiB of memory; one broken record added to the end gave exactly its three problems.
+
+✅ **It also runs in a web page**, where your file never leaves your computer: [web/](web/).
+
+🐛 What we found in the compiler on the way, as small programs: [repro/](repro/).
+
+🔨 Next: `compare` (the same person's genome from several companies).
 
 ```sh
-# tested with Nikaia 3d98507ae (2026-12-22), in a rootless container: 35 / 35
+# tested with Nikaia 3d98507ae (2026-12-22), in a rootless container
 nikaia build --release
 bgzip -dc file.vcf.gz | target/nikaia/bin/nikaia-vcf --stats
-python3 tests/run_stats.py          # 35 oracle cases: 0 failure(s)
+bgzip -dc file.vcf.gz | target/nikaia/bin/nikaia-vcf --check
+python3 tests/run_stats.py          # 35 answers recorded from bcftools
+python3 tests/run_check.py          # 29 answers written by hand before the code
+python3 tests/run_robust.py         # thousands of damaged files: never a crash
 ```
 
 ## Data
