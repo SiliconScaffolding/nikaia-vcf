@@ -1241,44 +1241,13 @@ fn check_line(whole: Bytes, mut c: Checker) throws {
     say_cr(cr, c)
 }
 
-// The start of a line whose end has not arrived yet
-struct LineStart {
-    bytes: Vec[u8],
-    length: i64,                            // goes on counting when the line is too long to keep
-    is_header: bool,
-}
-
-impl LineStart {
-    fn add(mut self, piece: Bytes) {
-        if self.length == 0 && !piece.is_empty() {
-            self.is_header = piece[0] == 35
-        }
-        self.length += piece.len()
-        if self.length <= CHECK_LINE_CAP {
-            for b in piece {
-                self.bytes.push(b)
-            }
-        } else {
-            self.bytes = []                 // over the limit: give the memory back, only count
-        }
+// A line over CHECK_LINE_CAP: its length is reported, and it is counted if it was a record
+fn check_too_long(head: Bytes, length: i64, mut c: Checker) throws {
+    c.line += 1
+    if head.is_empty() || head[0] != 35 {
+        c.records += 1
     }
-}
-
-fn no_line() -> LineStart {
-    return LineStart { bytes: [], length: 0, is_header: false }
-}
-
-// The held line is complete: check it
-fn check_held(held: LineStart, mut c: Checker) throws {
-    if held.length <= CHECK_LINE_CAP {
-        check_line(Bytes(held.bytes), c)
-    } else {
-        c.line += 1
-        if !held.is_header {
-            c.records += 1
-        }
-        say(c, "-", "line-too-long", f"{held.length} bytes; a line over {CHECK_LINE_CAP} bytes is not checked")
-    }
+    say(c, "-", "line-too-long", f"{length} bytes; a line over {CHECK_LINE_CAP} bytes is not checked")
 }
 
 fn new_remembered() -> Remembered {
@@ -1300,33 +1269,11 @@ fn run_check() throws {
         chrom: empty.clone(), has_chrom: false, pos: -1,
         fmt_known: false, fmt_text: empty, fmt_fields: [], fmt_gt: -1, fmt_has_g: false,
     }
-    // The input arrives in chunks, and a chunk rarely ends where a line does. Lines that lie whole
-    // inside a chunk are checked right there; the start of the last one waits in `held` for its end.
-    // (`io::byte_lines`, which --stats uses, would do this for us, but in Nikaia 3d98507 it searches
-    // a long line again from its start with every chunk: 25 seconds for one line of 256 MiB. Their #4531.)
-    let mut held = no_line()
-    for chunk in io::bytes() {
-        let n = chunk.len()
-        let mut start = 0
-        while start < n {
-            let end = chunk.find(10; from: start) ?? n
-            if !(0 <= start && start <= end && end <= chunk.len()) {
-                break                       // can't happen; Nikaia asks to see it checked before the cuts below
-            }
-            if end == n {
-                held.add(chunk[start..<end])
-            } else if held.length == 0 {
-                check_line(chunk[start..<end], c)
-            } else {
-                held.add(chunk[start..<end])
-                check_held(held, c)
-                held = no_line()
-            }
-            start = end + 1
-        }
-    }
-    if held.length > 0 {                    // the last line may have no newline after it
-        check_held(held, c)
+    for line in io::byte_lines(line_cap: CHECK_LINE_CAP) {
+        check_line(line.bytes, c)
+    } catch {
+        io::LineTooLong(t) => check_too_long(t.head, t.length, c)
+        else => throw error
     }
     if c.line == 0 {
         c.line = 1
