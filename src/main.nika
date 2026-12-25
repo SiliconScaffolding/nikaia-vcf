@@ -971,16 +971,16 @@ fn check_info(b: Bytes, n_alt: i64, mut c: Checker) throws {
             }
             continue
         }
-        let f = c.info[at].rule.clone()
+        let kind = c.info[at].rule.kind
         if eq == size {
-            if f.kind != TYPE_FLAG {
+            if kind != TYPE_FLAG {
                 say(c, "INFO", "bad-type", f"INFO/{shown(c.info[at].id)} has no value and is not a Flag")
             }
             continue
         }
         let v = entry[eq + 1..<size]
-        if f.kind != TYPE_FLAG {
-            check_value(v, f, at, -1, n_alt, -1, c)
+        if kind != TYPE_FLAG {
+            check_value(v, c.info[at].rule, at, -1, n_alt, -1, c)
         } else if !is_dot(v) {
             say(c, "INFO", "bad-type", f"INFO/{shown(c.info[at].id)} is a Flag and has a value")
         }
@@ -1110,8 +1110,7 @@ fn check_sample(b: Bytes, sample: i64, n_alt: i64, mut c: Checker) throws {
         }
         let at = c.fmt_fields[k]
         if at >= 0 {
-            let f = c.format[at].rule.clone()
-            check_value(v, f, at, sample, n_alt, genotypes, c)
+            check_value(v, c.format[at].rule, at, sample, n_alt, genotypes, c)
         }
         k += 1
         start = end + 1
