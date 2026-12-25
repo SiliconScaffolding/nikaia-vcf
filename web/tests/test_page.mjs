@@ -46,9 +46,9 @@ for (const feed of [1, 7, 65536, 1048576]) {
   for (const name of ['plain.vcf', 'no_last_newline.vcf', 'bgzf.vcf.gz'])
     check(await inPage(path.join(root, 'tests/made', name), { slice: Math.max(feed, 4096), feed }) === made.ok[name], `${name}, chunks of ${feed} bytes`);
 }
-for (const slice of [1, 2, 3, 5, 17, 97]) {        // our gunzip, its input cut anywhere (small file: 1 byte per read)
+for (const slice of [1, 2, 3, 5, 17, 97]) {        // both gunzips, their input cut anywhere (small file: 1 byte per read)
   const small = path.join(root, 'tests/made/small.vcf.gz');
-  check(await inPage(small, { slice, gunzip: 'own' }) === made.ok['small.vcf.gz'], `own gunzip, reading ${slice} bytes at a time`);
+  for (const gunzip of ['own', 'nikaia']) check(await inPage(small, { slice, gunzip }) === made.ok['small.vcf.gz'], `${gunzip} gunzip, reading ${slice} bytes at a time`);
 }
 // 3. every compressed shape, through the page
 const numbers = (text) => Object.fromEntries(text.trimEnd().split('\n').map((l) => l.split('\t')).map(([k, v]) => [k, Number(v)]));
@@ -59,8 +59,8 @@ for (const [name, want] of Object.entries(made.ok)) {
   if (name === 'bgzf.vcf.gz') check(got.note === '', 'a whole file gets no warning', got.note);
 }
 for (const [name, want] of Object.entries(made.ok)) if (name.endsWith('.gz'))
-  check(await inPage(path.join(root, 'tests/made', name), { gunzip: 'own' }) === want, `own gunzip on ${name}`);
-for (const how of ['own', 'browser']) check(await inPage(path.join(root, 'tests/made/one_member.vcf.gz'), { gunzip: how }) === made.ok['one_member.vcf.gz'], `one member, ${how} gunzip`);
+  for (const gunzip of ['own', 'nikaia']) check(await inPage(path.join(root, 'tests/made', name), { gunzip }) === want, `${gunzip} gunzip on ${name}`);
+for (const how of ['own', 'nikaia', 'browser']) check(await inPage(path.join(root, 'tests/made/one_member.vcf.gz'), { gunzip: how }) === made.ok['one_member.vcf.gz'], `one member, ${how} gunzip`);
 for (const name of made.broken) {
   const got = await pick(page, path.join(root, 'tests/made', name));
   check(!got.shown && got.problem.length > 20, `${name}: refused, "${got.problem}"`, JSON.stringify(got));

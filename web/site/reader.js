@@ -53,7 +53,7 @@ const looksLikeVcf = (b) => new TextDecoder('latin1').decode(b).startsWith('##fi
 
 /**
  * Counts `file`. Options: `slice` bytes read at a time; `feed` bytes handed to the counter at a time
- * (tests cut the text everywhere with it); `gunzip` 'browser' or 'own' to force one; `onProgress(read, records)`; `signal`.
+ * (tests cut the text everywhere with it); `gunzip` 'browser', 'own' (gunzip.js) or 'nikaia' to force one; `onProgress(read, records)`; `signal`.
  */
 export async function countFile(file, { slice = 1 << 20, feed = Infinity, gunzip, onProgress = () => {}, signal } = {}) {
   await start();
@@ -63,25 +63,34 @@ export async function countFile(file, { slice = 1 << 20, feed = Infinity, gunzip
   const run = async (how) => {
     let read = 0, size = 0, first = new Uint8Array(0), pause = performance.now() + 40;
     const onRead = (n) => { read = n; };
-    const pieces = how === 'plain' ? plain(file, slice, onRead)
+    const inside = how === 'nikaia';         // the file's own bytes go in, and Nikaia unpacks them
+    const step = inside ? Math.min(feed, 65536) : feed;     // 64 kB of a .gz can be a megabyte of text
+    const pieces = how === 'plain' || inside ? plain(file, slice, onRead)
       : how === 'browser' ? nativeGunzip(file, onRead) : gunzipAll(file, { slice, onRead });
-    const counter = new vcfcount.Counter();
+    const counter = inside ? new vcfcount.ZippedCounter() : new vcfcount.Counter();
     try {
       for await (const piece of pieces) {
         if (first.length < 16) first = new Uint8Array([...first, ...piece.subarray(0, 16)]);
         size += piece.length;
-        for (let at = 0; at < piece.length; at += feed) counter.feed(feed < piece.length ? piece.subarray(at, at + feed) : piece);
-        if (performance.now() > pause) {
-          onProgress(read, Number(counter.records()));
-          await breathe();
-          signal?.throwIfAborted();
-          pause = performance.now() + 40;
+        for (let at = 0; at < piece.length; at += step) {
+          counter.feed(step < piece.length ? piece.subarray(at, at + step) : piece);
+          if (performance.now() > pause) {
+            onProgress(read, Number(counter.records()));
+            await breathe();
+            signal?.throwIfAborted();
+            pause = performance.now() + 40;
+          }
         }
       }
+      if (inside) { counter.end(); size = Number(counter.size()); first = counter.head(); }
       signal?.throwIfAborted();
       const text = counter.report();
       const counts = new Map(text.trimEnd().split('\n').map((line) => line.split('\t')).map(([k, v]) => [k, Number(v)]));
       return { text, counts, size, how, zipped, bgzf, vcf: looksLikeVcf(first), ended: !bgzf || await hasBgzfEnd(file) };
+    } catch (e) {
+      if (e?.code === 'VCFCOUNT_E_CUTSHORT') throw new GzipError('truncated', 'The compressed file ends in the middle.');
+      if (e?.code === 'VCFCOUNT_E_DAMAGED') throw new GzipError('damaged', `The compressed data is damaged (${e.message.split('\n')[0]}).`);
+      throw e;
     } finally {
       try { counter.close(); } catch { /* a counter that failed is thrown away with its module, below */ }
     }
@@ -90,11 +99,11 @@ export async function countFile(file, { slice = 1 << 20, feed = Infinity, gunzip
     if (!zipped) return await run('plain');
     if (gunzip) return await run(gunzip);
     // Many members: walk them here. One member (ordinary gzip): the browser's gunzip is the quicker one,
-    // and if it stops part way, start again with ours, which reads any number of members.
-    if (bgzf || (await browserGunzip()) !== 'stops with an error') return await run('own');
+    // and if it stops part way, start again with Nikaia's, which reads any number of members.
+    if (bgzf || (await browserGunzip()) !== 'stops with an error') return await run('nikaia');
     try { return await run('browser'); } catch (e) {
       if (signal?.aborted || e?.code?.startsWith?.('VCFCOUNT')) throw e;
-      return await run('own');
+      return await run('nikaia');
     }
   } catch (e) {
     if (!signal?.aborted && !(e instanceof GzipError)) { try { vcfcount.shutdown(); vcfcount.init(); } catch { ready = null; } }

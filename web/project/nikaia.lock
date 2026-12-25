@@ -8,7 +8,7 @@ version = 1
 toolchain = "rustc 1.101.0 (4fe83d837 2026-12-22)"
 
 [units."src/main.nika"]
-source = "5432d684fe331d11c02fda8a283cfb98e09e41bf211bbb42e2c6e4384cb19945"
+source = "5bd19c78c11e383b7b81b1ebe4662c6298d619e25e51d678e15a10dac4500cec"
 
 [[dependencies]]
 name = "ahash"
@@ -185,6 +185,13 @@ dependencies = [
  "libc",
  "r-efi 7.2.0",
  "wasm-bindgen",
+]
+
+[[dependencies]]
+name = "gzip"
+version = "0.1.0"
+dependencies = [
+ "nikaia-std",
 ]
 
 [[dependencies]]
@@ -731,6 +738,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 name = "vcfcount"
 version = "0.1.0"
 dependencies = [
+ "gzip",
  "nikaia-std",
 ]
 

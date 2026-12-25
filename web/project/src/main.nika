@@ -3,6 +3,7 @@
 // The page owns the file and hands its bytes in; this keeps only the line that a chunk cut in two.
 // The counting itself is counting.nika, taken byte for byte from the command-line program.
 
+use gzip
 use std::bytes
 
 pub struct Counter {
@@ -64,5 +65,70 @@ impl Counter {
         let line = Bytes(self.tail)
         self.tail = []
         count_line(line, self.counts)
+    }
+}
+
+/// Why a .vcf.gz was refused: the page says these two things differently.
+pub enum Unreadable {
+    CutShort(gzip::Error),
+    Damaged(gzip::Error),
+}
+
+impl Error for Unreadable {
+    fn message(ref self) -> String {
+        return match self {
+            Unreadable::CutShort(why) => why.message(),
+            Unreadable::Damaged(why) => why.message(),
+        }
+    }
+}
+
+/// The same counter for a .vcf.gz: Nikaia's own `gzip` package (their #4749) unpacks each chunk
+/// right here, so the unpacked text never has to travel through JavaScript.
+pub struct ZippedCounter {
+    decoder: gzip::Decoder,
+    counter: Counter,
+    size: i64,              // how many bytes the text has had so far
+    head: Vec[u8],          // its first 16, so the page can say "this doesn't start like a VCF"
+}
+
+impl ZippedCounter {
+    pub extern fn new() -> ZippedCounter sync {
+        return ZippedCounter { decoder: gzip::Decoder(), counter: Counter(), size: 0, head: [] }
+    }
+
+    /// Unpacks one chunk of the compressed file and counts every line it finishes.
+    pub extern fn feed(ref mut self, chunk: Bytes) sync throws {
+        self.decoder.feed(chunk)
+        while true {
+            let next = self.decoder.piece() catch { throw Unreadable::Damaged(error) }
+            let piece = next ?? break
+            self.size += piece.len()
+            if self.head.len() < 16 {
+                self.head.extend(piece[0..<piece.len().min(16)])
+            }
+            self.counter.feed(piece)
+        }
+    }
+
+    /// Says that the file ends here: refused if that is in the middle of something.
+    pub extern fn end(ref mut self) sync throws {
+        self.decoder.end() catch { throw Unreadable::CutShort(error) }
+    }
+
+    pub extern fn records(ref self) -> i64 sync {
+        return self.counter.records()
+    }
+
+    pub extern fn size(ref self) -> i64 sync {
+        return self.size
+    }
+
+    pub extern fn head(ref self) -> Bytes sync {
+        return Bytes(self.head.clone())
+    }
+
+    pub extern fn report(ref mut self) -> String sync {
+        return self.counter.report()
     }
 }

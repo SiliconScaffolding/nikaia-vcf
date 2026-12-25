@@ -8,4 +8,4 @@ inference = "stage0-signatures+sync-bodies+throws-bodies+sharing-bodies+provenan
 
 [sources]
 "counting.nika" = "325f37aa7d6feafbbac067887369cc7bd94fd5e4ef949595b4f3573d6f78fe7f"
-"main.nika" = "21536370663c6e989c1c8ed15db314805e42d5c84977843e64fc9d48681189e1"
+"main.nika" = "ef9c21ecc6c86da553d5bc2462ed2b59e9c5b0e07d76c43ac55e33e867781025"

@@ -51,6 +51,64 @@ panics = true
 touches = []
 signature = "(ref mut self) -> String"
 
+[fn."Unreadable::message"]
+sync = "inferred"
+panics = false
+touches = []
+signature = "(ref self) -> String"
+
+[fn."ZippedCounter::end"]
+pub = true
+sync = true
+throws = ["Unreadable"]
+panics = true
+touches = []
+signature = "(ref mut self)"
+
+[fn."ZippedCounter::feed"]
+pub = true
+sync = true
+throws = ["Unreadable"]
+keeps = ["chunk"]
+panics = true
+touches = []
+signature = "(ref mut self, keep chunk: Bytes)"
+
+[fn."ZippedCounter::head"]
+pub = true
+sync = true
+panics = false
+touches = []
+signature = "(ref self) -> Bytes"
+
+[fn."ZippedCounter::new"]
+pub = true
+sync = true
+panics = true
+touches = []
+signature = "() -> ZippedCounter"
+
+[fn."ZippedCounter::records"]
+pub = true
+sync = true
+panics = false
+touches = []
+signature = "(ref self) -> i64"
+
+[fn."ZippedCounter::report"]
+pub = true
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self) -> String"
+
+[fn."ZippedCounter::size"]
+pub = true
+sync = true
+panics = false
+touches = []
+signature = "(ref self) -> i64"
+
 [fn."alt_type"]
 sync = "inferred"
 panics = false
@@ -62,6 +120,316 @@ sync = "inferred"
 panics = true
 touches = []
 signature = "(b: Bytes, mut s: Stats)"
+
+[fn."gzip::Decoder::advance"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self)"
+
+[fn."gzip::Decoder::between"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::block"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::block_done"]
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self)"
+
+[fn."gzip::Decoder::code_lengths"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::codes"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::counts"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::end"]
+pub = true
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref self)"
+
+[fn."gzip::Decoder::extra"]
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::extra_length"]
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::fault"]
+sync = true
+keeps = ["fault"]
+panics = true
+touches = []
+signature = "(ref self, keep fault: gzip::Fault) -> gzip::Error"
+
+[fn."gzip::Decoder::fault_before"]
+sync = true
+keeps = ["fault"]
+panics = true
+touches = []
+signature = "(ref self, keep fault: gzip::Fault, back: i64) -> gzip::Error"
+
+[fn."gzip::Decoder::feed"]
+pub = true
+sync = true
+keeps = ["chunk"]
+panics = true
+touches = []
+signature = "(ref mut self, keep chunk: Bytes)"
+
+[fn."gzip::Decoder::fill"]
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self)"
+
+[fn."gzip::Decoder::fixed_codes"]
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self)"
+
+[fn."gzip::Decoder::fixed_header"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::header_byte"]
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self) -> u8?"
+
+[fn."gzip::Decoder::header_part"]
+sync = true
+panics = false
+touches = []
+signature = "(ref mut self)"
+
+[fn."gzip::Decoder::header_text"]
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::length_lengths"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::make_room"]
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self)"
+
+[fn."gzip::Decoder::new"]
+pub = true
+sync = true
+panics = true
+touches = []
+signature = "() -> gzip::Decoder"
+
+[fn."gzip::Decoder::next_step"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::one_code"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::padding"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::piece"]
+pub = true
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> Bytes?"
+
+[fn."gzip::Decoder::stated_header_sum"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::stated_size"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::stated_sum"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::stored"]
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::stored_length"]
+sync = true
+throws = ["gzip::Error"]
+panics = true
+touches = []
+signature = "(ref mut self) -> bool"
+
+[fn."gzip::Decoder::sum_up"]
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self)"
+
+[fn."gzip::Decoder::take"]
+sync = true
+panics = true
+touches = []
+signature = "(ref mut self, n: i64) -> i64"
+
+[fn."gzip::Error::message"]
+sync = true
+panics = false
+touches = []
+signature = "(ref self) -> String"
+
+[fn."gzip::build"]
+sync = true
+panics = true
+touches = []
+signature = "(lengths: Array[u8], root: i64, entries: Array[u32], mut table: Array[u32]) -> bool"
+
+[fn."gzip::copy_match"]
+sync = true
+panics = true
+touches = []
+signature = "(mut out: Array[u8], end: i64, distance: i64, length: i64)"
+
+[fn."gzip::crc"]
+sync = true
+panics = true
+touches = []
+signature = "(sum: u32, bytes: Bytes) -> u32"
+
+[fn."gzip::crc_byte"]
+sync = true
+panics = false
+touches = []
+signature = "(sum: u32, byte: u8) -> u32"
+
+[fn."gzip::decompress"]
+pub = true
+sync = true
+throws = ["gzip::Error"]
+keeps = ["input"]
+panics = true
+touches = []
+signature = "(keep input: Bytes) -> Bytes"
+
+[fn."gzip::distance_entries"]
+sync = "inferred"
+panics = true
+touches = []
+signature = "() -> Vec[u32]"
+
+[fn."gzip::following"]
+sync = true
+panics = true
+touches = []
+signature = "(code: i64, ones: i64) -> i64"
+
+[fn."gzip::literal_entries"]
+sync = "inferred"
+panics = true
+touches = []
+signature = "() -> Vec[u32]"
+
+[fn."gzip::looked_up"]
+sync = true
+panics = true
+touches = []
+signature = "(table: Array[u32], bits: u64, root: i64) -> u32"
+
+[fn."gzip::run"]
+sync = true
+keeps = ["start"]
+panics = true
+touches = []
+signature = "(chunk: Bytes, mut out: Array[u8], literals: Array[u32, 4096], distances: Array[u32, 512], keep start: gzip::Cursor, floor: i64) -> gzip::Cursor"
+
+[fn."gzip::sums"]
+sync = "inferred"
+panics = true
+touches = []
+signature = "() -> Array[Array[u32, 256], 16]"
+
+[fn."gzip::symbol_entries"]
+sync = "inferred"
+panics = false
+touches = []
+signature = "() -> Vec[u32]"
+
+[fn."gzip::value_of"]
+sync = true
+panics = false
+touches = []
+signature = "(entry: u32, bits: u64) -> i64"
 
 [fn."same"]
 sync = "inferred"
@@ -75,6 +443,16 @@ panics = false
 touches = []
 signature = "(b: u8) -> u8"
 
+[impl."Error for Error"]
+
+[impl."Error for Unreadable"]
+
+[impl."Error for gzip::Error"]
+
+[impl."gzip::Error for Error"]
+
+[impl."gzip::Error for gzip::Error"]
+
 [type."Counter"]
 pub = true
 fields = ["tail: Vec[u8]", "counts: Stats"]
@@ -84,6 +462,58 @@ hashes = true
 
 [type."Stats"]
 fields = ["samples: i64", "records: i64", "no_alts: i64", "snps: i64", "mnps: i64", "indels: i64", "others: i64", "multi: i64", "multi_snp: i64"]
+compares = true
+equates = true
+hashes = true
+copies = true
+
+[type."Unreadable"]
+pub = true
+variants = ["CutShort(gzip::Error)", "Damaged(gzip::Error)"]
+compares = true
+equates = true
+hashes = true
+copies = true
+
+[type."ZippedCounter"]
+pub = true
+fields = ["decoder: gzip::Decoder", "counter: Counter", "size: i64", "head: Vec[u8]"]
+compares = true
+equates = true
+hashes = true
+
+[type."gzip::Cursor"]
+fields = ["at: i64", "bits: u64", "count: i64", "end: i64", "stop: u32"]
+compares = true
+equates = true
+hashes = true
+copies = true
+
+[type."gzip::Decoder"]
+pub = true
+fields = ["chunk: Bytes", "at: i64", "before: i64", "bits: u64", "count: i64", "step: gzip::Step", "left: i64", "flags: u32", "header_sum: u32", "last: bool", "window: Vec[u8]", "end: i64", "given: i64", "summed: i64", "floor: i64", "sum: u32", "size: u64", "literal_count: i64", "distance_count: i64", "length_count: i64", "have: i64", "lengths: Array[u8, 320]", "symbols: Array[u32, 128]", "literals: Array[u32, 4096]", "distances: Array[u32, 512]", "fixed: bool", "failed: gzip::Error?"]
+compares = true
+equates = true
+hashes = true
+
+[type."gzip::Error"]
+pub = true
+fields = ["pub fault: gzip::Fault", "pub offset: i64"]
+compares = true
+equates = true
+hashes = true
+copies = true
+
+[type."gzip::Fault"]
+pub = true
+variants = ["Truncated", "Magic", "Method(u8)", "Flags(u8)", "HeaderSum", "Block", "Table", "Code", "Distance", "Sum", "Size", "Trailing"]
+compares = true
+equates = true
+hashes = true
+copies = true
+
+[type."gzip::Step"]
+variants = ["Fixed", "ExtraLength", "Extra", "Text", "HeaderSum", "Block", "StoredLength", "Stored", "Counts", "LengthLengths", "Lengths", "Codes", "Sum", "Size", "Between", "Padding"]
 compares = true
 equates = true
 hashes = true

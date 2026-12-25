@@ -25,6 +25,7 @@ OpUSguQH[L3@M97i%C#v4tmY99XPK~0r[p#yoG`T refuted b5.00
 Qcyto]YVW}h*On?D}zs(.~{qN{Ig`rK^n@{d`dY7 refuted ndef#0=0,def#1=0,v0=2,v1=2,v2=2,v3=2,v4=0,v5=0
 RSM%GK*[luT4sUmlJlgRhpny/g0Mi2?Sl_^ra{0y refuted b14.0000
 U=Anv25w=KEU4#lGks)nz@#~:+T-]91P/}zHcI/5 unknown fourier-motzkin-3+sv-1
+UBy^Gcg?L:D[U{1_pVc5^9U9(~veV(sWNLjqRfiL unknown fourier-motzkin-3+sv-1
 UU7HRdWI~G2!_D4t7PkV9{)y-13xg`BkV}l*_V*p unknown fourier-motzkin-3+sv-1
 UrMfDhv#msg6Na3dxU(^YH7K[GuRtWI.6kfA11JY refuted d0,0,0,0,0,4,1
 V0R}EuJWT?uE%h0lj!`-!)hK-ekH#[6fKo11uutE refuted d1,1,0,1,1,0,0,0,4,0,0,0,0,0,0,0,0,0,0,0,1,0,4611686018427387904
@@ -46,8 +47,10 @@ kRhFZJaZkC3jW.fON0U%Sk$6$}qaVMHc9jPPda~I refuted d1,1,0,0,0,0,2,2,4,0,0,0,0,2,0,
 lnTFX^YATae:NPF1UV3g@@hRvdu9r?~FGs`C=GWv unknown fourier-motzkin-2+sv-1
 l{[RV1#N=CCKA}MqyEF]K58F:c~bb/n4$z@i*!#W unknown fourier-motzkin-2+sv-1
 nHF0SDP.68:9FrYDZ0eZLh8*wi:+T:96/bgoGD?a refuted d2,0,1,0,0,0
+o/-/HFfK@ip[7YBXKU#2tx+x}TgNFQOyGuWcc8fn invariant src/main.nika:ZippedCounter/rules/found/8ca2a40576d0329fe79451332f07237fb8ad8ad6f152cd5ba9a006fbb47d46c1 -
 oi2r$AQuOLlAiOuiLqDxvm_y?.A}j~-G]O!OeT0d unknown fourier-motzkin-2+sv-1
 trace uyl37O:M$@SvznIW+^dq:jH^T7pwOm+}0{UDd.Fb
+v1I@5Rh3WJX.GJd0d{n]C3c.^IRJyDoU{YZV+]8N invariant src/main.nika:ZippedCounter/rules/proven/8ca2a40576d0329fe79451332f07237fb8ad8ad6f152cd5ba9a006fbb47d46c1 -
 wf}Auk[WL+rrI)W6wy0G%hsLTNI501h?FW#kMM6` refuted d1,1,0,1,1,0,0,0,4,0,0,0,0,0,0,0,0,0,0,0,1,0,1
 ~Bp?*{/ET%M$JFQK7p0Gsu_YStu={h+=7zod%adq refuted ndef#0=0,def#1=0,def#2=0,def#3=0,v0=2,v1=2,v2=2,v3=2,v4=0,v5=0,v6=0
 ~VcC}zp`m(TuV8hCd?O!(aAy?1*:BW@1SW9]?}U2 unknown fourier-motzkin-2+sv-1
