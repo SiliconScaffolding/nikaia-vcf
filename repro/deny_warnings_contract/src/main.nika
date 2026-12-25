@@ -1,0 +1,10 @@
+// nikaia.contracts here is from before, when `add` did `into.extend(piece[0..<piece.len()])` and only borrowed `piece`
+pub fn add(mut into: Vec[u8], piece: Bytes) sync {
+    into.extend(piece)
+}
+
+fn main() throws {
+    let mut all: Vec[u8] = []
+    add(all, "abc".bytes)
+    println(all.len())
+}

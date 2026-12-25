@@ -18,6 +18,7 @@ What we ran into with Nikaia, each cut down to a few lines, and what each one do
 
 - `extend_keeps_bytes.nika`: `NK2105`, because a function that does `into.extend(piece)` is said to keep `piece`. Their changelog says the bytes are copied, and with `into.extend(piece[0..<piece.len()])` in its place `piece` is only lent and the program builds. We expected both to lend.
 - Taking our `[0..<piece.len()]` out made an exported function keep its argument, which is warning `NK1208` against the committed `nikaia.contracts`. `nikaia build --deny-warnings` prints that warning and still exits 0. Their specification (Part III, "Warnings denied") says every warning of the checker becomes an error.
+- `deny_warnings_contract/`: that second finding as a package of its own, with the exact commands, what we see, and the specification's lines.
 
 ## What we worked around
 
