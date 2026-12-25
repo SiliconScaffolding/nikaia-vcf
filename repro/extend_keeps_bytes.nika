@@ -1,0 +1,10 @@
+fn add(mut into: Vec[u8], piece: Bytes) {
+    into.extend(piece)
+}
+fn main() throws {
+    let mut v: Vec[u8] = []
+    let src: Vec[u8] = [97, 98, 99]
+    let p = Bytes(src)
+    add(v, p)
+    println(v.len() + p.len())
+}

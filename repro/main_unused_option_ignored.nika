@@ -1,0 +1,4 @@
+fn main(stats: bool = false) throws {
+    let _ = stats
+    println("hello")
+}

@@ -1,0 +1,3 @@
+fn main(stats: bool = false) throws {
+    println("hello")
+}
