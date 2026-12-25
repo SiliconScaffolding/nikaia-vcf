@@ -17,7 +17,7 @@ A VCF reader written in **[Nikaia](https://github.com/Nikaia-Foundation/Nikaia)*
 🔨 Next: `compare` (the same person's genome from several companies).
 
 ```sh
-# tested with Nikaia 3d98507ae (2026-12-22), in a rootless container
+# tested with Nikaia e8f8e6cba (2026-12-25), in a rootless container
 nikaia build --release
 bgzip -dc file.vcf.gz | target/nikaia/bin/nikaia-vcf --stats
 bgzip -dc file.vcf.gz | target/nikaia/bin/nikaia-vcf --check

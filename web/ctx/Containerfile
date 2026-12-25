@@ -1,3 +1,3 @@
-# Nikaia 3d98507 plus the wasm target its web-library guide asks for
-FROM localhost/nikaia:3d98507
+# Nikaia e8f8e6c plus the wasm target its web-library guide asks for
+FROM localhost/nikaia:e8f8e6c
 RUN rustup target add wasm32-unknown-unknown
