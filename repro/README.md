@@ -14,7 +14,7 @@ What we ran into with Nikaia, each cut down to a few lines, and what each one do
 | `main_unused_option_ignored.nika` | `let _ = stats` is an error, `NK1144` | builds, no warning | [#4748](https://github.com/Nikaia-Foundation/Nikaia/issues/4748) |
 | `long_line_time.nika` | one line of 256 MiB: 25.5 to 26.6 s (5 runs) | 0.12 to 0.16 s (5 runs) | [#4531](https://github.com/Nikaia-Foundation/Nikaia/issues/4531) |
 
-## New at `e8f8e6cba`, not reported yet
+## New at `e8f8e6cba`, reported 2026-12-25
 
 - `extend_keeps_bytes.nika`: `NK2105`, because a function that does `into.extend(piece)` is said to keep `piece`. Their changelog says the bytes are copied, and with `into.extend(piece[0..<piece.len()])` in its place `piece` is only lent and the program builds. We expected both to lend.
 - Taking our `[0..<piece.len()]` out made an exported function keep its argument, which is warning `NK1208` against the committed `nikaia.contracts`. `nikaia build --deny-warnings` prints that warning and still exits 0. Their specification (Part III, "Warnings denied") says every warning of the checker becomes an error.
