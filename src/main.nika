@@ -682,12 +682,9 @@ fn check_meta(b: Bytes, mut c: Checker) throws {
     }
     // <ID=AF,Number=A,Type=Float,Description="any text, even , and >">
     // Walk it once, noting ID, Number and Type; inside quotes nothing counts as punctuation.
-    let mut id_start = 0                            // where each one's value starts and ends
-    let mut id_end = 0
-    let mut number_start = 0
-    let mut number_end = 0
-    let mut type_start = 0
-    let mut type_end = 0
+    let mut id = b[0..<0]
+    let mut number = b[0..<0]
+    let mut kind = b[0..<0]
     let mut start = eq + 2
     let mut i = start
     let mut part_eq = -1
@@ -711,15 +708,13 @@ fn check_meta(b: Bytes, mut c: Checker) throws {
         } else if x == 44 || x == 62 {
             if part_eq >= start {
                 let name = b[start..<part_eq]
+                let value = b[part_eq + 1..<i]
                 if is_word(name, "ID") {
-                    id_start = part_eq + 1
-                    id_end = i
+                    id = value.clone()
                 } else if is_word(name, "Number") {
-                    number_start = part_eq + 1
-                    number_end = i
+                    number = value.clone()
                 } else if is_word(name, "Type") {
-                    type_start = part_eq + 1
-                    type_end = i
+                    kind = value.clone()
                 }
             }
             closed = x == 62
@@ -734,17 +729,16 @@ fn check_meta(b: Bytes, mut c: Checker) throws {
     if !known {
         return
     }
-    if id_start == id_end {
+    if id.is_empty() {
         if closed {
             say(c, "-", "bad-header-line", "INFO, FORMAT, FILTER or contig line has no ID")
         }
         return
     }
-    let name = b[id_start..<id_end].text_lossy()    // a copy of our own: the line itself is gone after this
+    let name = id.text_lossy()              // a copy of our own: the line itself is gone after this
     if is_info || is_format {
-        let number = b[number_start..<number_end]
         let count = if is_digits(number) { digits_value(number) } else { 0 }
-        let field = Field { id: name.clone(), rule: Rule { number: number_kind(number), count: count, kind: type_kind(b[type_start..<type_end]) } }
+        let field = Field { id: name.clone(), rule: Rule { number: number_kind(number), count: count, kind: type_kind(kind) } }
         // a key declared twice keeps its first meaning
         if is_info {
             if !c.info_at.contains_key(name) {
