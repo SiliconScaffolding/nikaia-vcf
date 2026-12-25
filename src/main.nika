@@ -280,12 +280,13 @@ impl Remembered {
     // Is this the first time we see this name? Past the memory limit nothing new is kept, so a name
     // may then be reported more than once: repeated, never missed.
     fn is_new(mut self, b: Bytes) -> bool {
-        if self.names.contains(name_of(b)) {
+        let name = name_of(b)
+        if self.names.contains(name) {
             return false
         }
         if self.bytes + b.len() <= REMEMBER_CAP {
             self.bytes += b.len()
-            self.names.insert(b.text_lossy())
+            self.names.insert(name)
         }
         return true
     }
