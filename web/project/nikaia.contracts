@@ -18,15 +18,17 @@ signature = "(ref mut self)"
 [fn."Counter::feed"]
 pub = true
 sync = true
+keeps = ["chunk"]
 panics = true
 touches = []
-signature = "(ref mut self, chunk: Bytes)"
+signature = "(ref mut self, keep chunk: Bytes)"
 
 [fn."Counter::keep"]
 sync = true
+keeps = ["piece"]
 panics = true
 touches = []
-signature = "(ref mut self, piece: Bytes)"
+signature = "(ref mut self, keep piece: Bytes)"
 
 [fn."Counter::new"]
 pub = true

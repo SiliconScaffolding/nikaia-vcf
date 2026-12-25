@@ -54,7 +54,7 @@ impl Counter {
     fn keep(ref mut self, piece: Bytes) sync {
         let room = LINE_CAP - self.tail.len()
         if piece.len() <= room {
-            self.tail.extend(piece[0..<piece.len()])   // the bare `piece` stops the compiler (NK1343, 3d98507; their #4743)
+            self.tail.extend(piece)
         } else if room > 0 {
             self.tail.extend(piece[0..<room])
         }
